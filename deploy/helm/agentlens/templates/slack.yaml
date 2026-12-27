@@ -1,0 +1,39 @@
+{{- $jobs := dict "digest" .Values.digest "seat-revocation" .Values.seatRevocation -}}
+{{- range $name, $job := $jobs }}
+{{- if $job.enabled }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ $.Release.Name | trunc (int (sub 51 (len $name))) | trimSuffix "-" }}-{{ $name }}
+  labels:
+    {{- include "agentlens.labels" $ | nindent 4 }}
+spec:
+  schedule: {{ $job.schedule | quote }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 900
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          imagePullSecrets: {{ $.Values.imagePullSecrets | toJson }}
+          containers:
+            - name: {{ $name }}
+              {{- include "agentlens.runtime" $ | nindent 14 }}
+              {{- if eq $name "digest" }}
+              {{- if not (regexMatch "^[1-9][0-9]*$" (toString $job.days)) }}
+              {{- fail "digest.days must be a positive integer" }}
+              {{- end }}
+              command: ["python", "-m", "app.integrations.slack", "--days", {{ $job.days | quote }}]
+              {{- else }}
+              command: ["python", "-m", "app.integrations.slack.seat_revocation"]
+              {{- end }}
+{{- end }}
+{{- end }}

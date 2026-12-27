@@ -23,3 +23,14 @@ helm upgrade --install agentlens deploy/helm/agentlens \
 ```
 
 Enable `rollup.enabled=true` only after migrations finish and Coralogix is configured. The CronJob requires a cluster supporting the timeZone field. Its default schedule runs at 03:00 UTC with a three-day backfill. Avoid duplicate host cron jobs. Restart the deployment after rotating environment-backed secrets.
+
+### Scheduled Slack reports
+
+Both jobs are disabled by default. Configure the [Slack integration](../../../docs/self-hosting.md#slack), add `SLACK_BOT_TOKEN` to the application Secret and review the dry-run output privately before enabling either job. Reports can contain identities and spending data.
+
+| Enable | Schedule in UTC | Report |
+| --- | --- | --- |
+| `digest.enabled=true` | `digest.schedule` defaults to Mondays at 14:00 | Weekly summary for the enabled database channel. `digest.days` defaults to 7. |
+| `seatRevocation.enabled=true` | `seatRevocation.schedule` defaults to daily at 06:00 | Deactivated users who still hold seats. Set `SEAT_REVOCATION_CHANNEL` in the application Secret. |
+
+Use one scheduler per report to avoid duplicate posts. The seat report only sends a notification and leaves seat assignments unchanged.

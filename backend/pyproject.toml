@@ -18,7 +18,13 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["pytest>=8", "ruff>=0.6", "mypy>=1.11"]
+dev = [
+    "pytest>=8",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "playwright>=1.66.1,<2",
+    "testcontainers[postgres]>=4.16,<5",
+]
 
 [tool.ruff]
 line-length = 100

@@ -10,3 +10,11 @@ rollup:
   enabled: false
   schedule: "0 3 * * *"
   days: 3
+# Both Slack jobs are opt-in. Review recipients and preview reports before enabling.
+digest:
+  enabled: false
+  schedule: "0 14 * * 1"
+  days: 7
+seatRevocation:
+  enabled: false
+  schedule: "0 6 * * *"

@@ -19,3 +19,6 @@ tools/claude-sync-extension/dist/
 agentlens-report*.html
 agentlens-report*.json
 *.tgz
+
+# Local HyperFrames working files
+/videos/agentlens-demo/
