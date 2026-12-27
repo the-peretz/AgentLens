@@ -4,79 +4,72 @@
 </h1>
 
 <p align="center">
-  <strong>A self-hosted dashboard for AI coding sessions</strong><br>
-  Compare Claude Code, Codex and Cursor usage with six synthetic sessions.
+  <strong>Self-hosted AI enablement dashboard for Claude Code and Claude Desktop</strong><br>
+  Explore adoption, costs, sessions, skills, MCP health and security across your teams.
 </p>
 
 <p align="center">
-  <a href="#quickstart">Run locally</a> ·
-  <a href="docs/images/mobile.png">Mobile preview</a> ·
-  <a href="https://github.com/the-peretz/AgentLens/fork">Fork on GitHub</a> ·
+  <a href="#try-the-demo">Local demo</a> ·
+  <a href="docs/self-hosting.md">Team setup</a> ·
+  <a href="#screenshots">Screenshots</a> ·
+  <a href="docs/self-hosting.md#mcp">MCP server</a> ·
   <a href="LICENSE">Apache 2.0</a>
 </p>
 
-[![AgentLens overview with a cost trend, MCP errors, model and skill rankings, and six sample sessions.](docs/images/dashboard.png)](docs/images/dashboard.png)
+[![AgentLens overview showing synthetic usage, costs, API errors, model rankings and skills](docs/images/overview.png)](docs/images/overview.png)
 
-## Explore the dashboard
+## Try the demo
 
-The demo covers January 1–7, 2026 UTC. Date presets end on January 7. The six sample sessions come from the local database. The interface adds fictional users, repositories, skill runs, costs and MCP calls to illustrate the dashboard.
-
-- **Compare usage.** Open Usage and switch between provider and model to see session counts and known input tokens.
-- **Check coverage.** The two sample Cursor sessions have no token counts. AgentLens marks them as unavailable and shows how many sessions contribute to the total.
-- **Inspect a session.** Filter to January 5, 2026 UTC and select `codex-1` to see its model, start time and input tokens.
-
-<details>
-<summary>See MCP Health</summary>
-
-[![MCP Health with simulated calls, failures and success rates for four example servers](docs/images/mcp.png)](docs/images/mcp.png)
-
-This view illustrates server activity with sample data. AgentLens does not yet connect to live MCP servers or expose an MCP endpoint.
-
-</details>
-
-<details>
-<summary>See the dashboard on mobile</summary>
-<p align="center">
-  <img src="docs/images/mobile.png" width="320" alt="Mobile layout with filters, costs, MCP errors and session history stacked vertically">
-</p>
-</details>
-
-## Quickstart
-
-Run the demo with Docker Compose v2. No provider accounts or API keys are required.
+Install Docker with Compose 2.20 or later. Run these commands from a terminal.
 
 ```sh
 git clone https://github.com/the-peretz/AgentLens.git
 cd AgentLens
-docker compose up -d
+docker compose up -d --build
 ```
 
-Open [AgentLens](http://localhost:3000) once the [API is healthy](http://localhost:3000/health). The first build downloads dependencies and loads the sample data.
+Open [localhost:3000](http://localhost:3000) when the API is ready. The first launch builds the app, migrates PostgreSQL and seeds 30 days of fictional activity. Try filtering by group, opening a skill flow or selecting a user on the Security board.
 
-> **Local demo only.** This version has no sign-in and binds to the loopback interface. Keep it off public networks. Personal and Team modes, real data collection and imports are unavailable.
+The demo binds to loopback and shows both administrator and security views. It is read-only, uses simulated live activity and has no sign-in. Keep it local. Use `docker compose logs api` for startup details and `docker compose down` to stop it. To regenerate sample dates, `docker compose down -v` deletes the demo database and credentials before the next startup.
 
-## Manage the demo
+## What you can explore
 
-Run `docker compose ps -a` to check startup. The credentials service generates a PostgreSQL password on first use and then exits successfully. The database has no published port. If startup fails, inspect `docker compose logs api db credentials`. After changing code, rebuild with `docker compose up -d --build`.
+| Area | Views and actions |
+| --- | --- |
+| Overview | Filter by date and group, compare daily cost, tokens, API errors and adoption |
+| Users and sessions | Explore individual activity, session timelines, models, Desktop usage and exports |
+| Skills and subagents | Inspect skill success, duration, tokens, costs and flow graphs. Compare subagents by type and user |
+| Repositories and impact | Trace activity across repositories, context files, pull requests, Jira tickets and code changes |
+| Findings and Security | Review trends, identity mismatches, tool activity, command families and MCP usage |
+| MCP | Inspect server connections, failures and disconnects. Connect an MCP client to 15 analytics tools |
+| Administration | Upload membership and spending snapshots, see seat adoption, overlapping seats and extra usage |
+| Integrations | OIDC sign-in, SCIM users and groups, Coralogix queries, Slack notifications and browser-assisted imports |
 
-Repeat the seed safely with `docker compose exec api python app.py seed`. To replace only demo records with the original samples, run `docker compose exec api python app.py reset`. Refresh the dashboard after either command.
+## Screenshots
 
-`docker compose down` stops the stack and keeps both named volumes. Keep the credentials and database volumes together. **`docker compose down -v` permanently deletes both volumes**, including all stored data and the generated password.
+<details>
+<summary>Security posture and identity</summary>
 
-## Development checks
+![Security dashboard with simulated activity](docs/images/security.png)
+</details>
 
-Use Node.js 24 and npm for the frontend. The backend tests require Python 3.12 and a running Docker daemon for a temporary PostgreSQL container.
+<details>
+<summary>Skill adoption and performance</summary>
 
-```sh
-docker compose config -q
-npm --prefix ./frontend ci
-npm --prefix ./frontend test
-npm --prefix ./frontend run build
+![Skills, success rates, duration and token usage](docs/images/skills.png)
+</details>
 
-python3.12 -m venv .venv
-.venv/bin/python -m pip install -r backend/requirements.txt pytest httpx 'testcontainers[postgres]==4.16.0'
-(cd backend && ../.venv/bin/python -m pytest -q)
-```
+<details>
+<summary>MCP Health</summary>
+
+![MCP server connections, failures, disconnects and latency](docs/images/mcp-health.png)
+</details>
+
+## Self-host for a team
+
+Follow the [deployment guide](docs/self-hosting.md) to configure the separate [team stack](compose.team.yml). It uses your identity provider and your own telemetry source. Review the access rules and validate integrations in your environment before onboarding users. The demo needs no provider accounts.
+
+The [three-provider example](examples/multiprovider/) remains available separately. Its Codex and Cursor sessions are synthetic. Live collection in the full application uses the Claude telemetry schema.
 
 ## License
 

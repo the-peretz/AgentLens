@@ -1,0 +1,88 @@
+name: agentlens-team
+include:
+  - compose.db.yml
+services:
+  api:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - credentials:/credentials:ro
+    environment:
+      AGENTLENS_DEMO: "false"
+      DATABASE_PASSWORD_FILE: /credentials/password
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?Set the external HTTPS origin}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:?Set the issuer}
+      OIDC_EMAIL_DOMAIN: ${OIDC_EMAIL_DOMAIN:?Set one organization domain}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set the OIDC client ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set the OIDC secret}
+      ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      SECURITY_EMAILS: ${SECURITY_EMAILS:-}
+      SECURITY_INTERNAL_DOMAINS: ${SECURITY_INTERNAL_DOMAINS:-}
+      SECURITY_INTERNAL_GITHUB_OWNERS: ${SECURITY_INTERNAL_GITHUB_OWNERS:-}
+      SECURITY_ALLOWED_EXTERNAL_EMAILS: ${SECURITY_ALLOWED_EXTERNAL_EMAILS:-}
+      SECURITY_KNOWN_ORG_IDS: ${SECURITY_KNOWN_ORG_IDS:-}
+      SCIM_ENABLED: ${SCIM_ENABLED:-false}
+      SCIM_BEARER_TOKEN: ${SCIM_BEARER_TOKEN:-}
+      MCP_ENABLED: ${MCP_ENABLED:-false}
+      MCP_BEARER_TOKEN: ${MCP_BEARER_TOKEN:-}
+      MCP_OAUTH_ENABLED: ${MCP_OAUTH_ENABLED:-false}
+      MCP_OAUTH_ENCRYPTION_KEY: ${MCP_OAUTH_ENCRYPTION_KEY:-}
+      INGEST_BEARER_TOKEN: ${INGEST_BEARER_TOKEN:-}
+      CORALOGIX_API_KEY: ${CORALOGIX_API_KEY:-}
+      CORALOGIX_QUERY_URL: ${CORALOGIX_QUERY_URL:-https://api.eu1.coralogix.com/api/v1/dataprime/query}
+      CLAUDE_APPLICATION: ${CLAUDE_APPLICATION:-claude-code}
+      COWORK_APPLICATION: ${COWORK_APPLICATION:-cowork}
+      JIRA_BASE_URL: ${JIRA_BASE_URL:-}
+      JIRA_PROJECT_KEYS: ${JIRA_PROJECT_KEYS:-}
+      EXTENSION_ID: ${EXTENSION_ID:-}
+      SEAT_REVOCATION_CHANNEL: ${SEAT_REVOCATION_CHANNEL:-}
+      SLACK_BOT_TOKEN: ${SLACK_BOT_TOKEN:-}
+      MULTI_SEAT_DIGEST_ENABLED: ${MULTI_SEAT_DIGEST_ENABLED:-false}
+      MULTI_SEAT_IDLE_DAYS: ${MULTI_SEAT_IDLE_DAYS:-21}
+      MULTI_SEAT_LOW_SHARE_PCT: ${MULTI_SEAT_LOW_SHARE_PCT:-5}
+      DATAPRIME_MAX_ROWS: ${DATAPRIME_MAX_ROWS:-5000}
+      DATAPRIME_MAX_WINDOW_DAYS: ${DATAPRIME_MAX_WINDOW_DAYS:-90}
+      CACHE_TTL_LIVE_SECONDS: ${CACHE_TTL_LIVE_SECONDS:-300}
+      CACHE_TTL_SLOW_SECONDS: ${CACHE_TTL_SLOW_SECONDS:-3600}
+      ROLLUP_BACKFILL_DELAY_SECONDS: ${ROLLUP_BACKFILL_DELAY_SECONDS:-2}
+      MAX_BODY_BYTES: ${MAX_BODY_BYTES:-5242880}
+      SMALL_BODY_LIMIT_BYTES: ${SMALL_BODY_LIMIT_BYTES:-65536}
+    ports:
+      - "127.0.0.1:4180:4180"
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"]
+      interval: 5s
+      retries: 12
+  login:
+    image: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
+    network_mode: service:api
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+    environment:
+      OAUTH2_PROXY_CLIENT_ID: ${OIDC_CLIENT_ID}
+      OAUTH2_PROXY_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
+      OAUTH2_PROXY_COOKIE_SECRET: ${COOKIE_SECRET:?Set an independent cookie secret}
+    command:
+      - --provider=oidc
+      - --oidc-issuer-url=${OIDC_ISSUER_URL}
+      - --email-domain=${OIDC_EMAIL_DOMAIN}
+      - --redirect-url=${PUBLIC_BASE_URL}/oauth2/callback
+      - --cookie-secure=true
+      - --cookie-refresh=1h
+      - --http-address=0.0.0.0:4180
+      - --upstream=http://127.0.0.1:8000
+      - --pass-basic-auth=false
+      - --pass-user-headers=true
+      - --pass-authorization-header=false
+      - --skip-auth-strip-headers=true
+      - --request-logging=false
+      - '--skip-auth-route=^/mcp$$'
+      - '--skip-auth-route=^/\.well-known/oauth-protected-resource/mcp$$'
+      - '--skip-auth-route=^/\.well-known/oauth-authorization-server(\?.*)?$$'
+      - '--skip-auth-route=^/(register|authorize|oauth/callback|token|revoke)(\?.*)?$$'
+      - '--skip-auth-route=^/scim/v2(/.*)?$$'
+      - '--skip-auth-route=POST=^/api/ingest/(seats|extra-usage|budget)$$'

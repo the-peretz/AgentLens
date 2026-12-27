@@ -2,12 +2,30 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>AgentLens · Demo overview</title>
-    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AgentLens</title>
+    <script>
+      // Blocking, inline, and BEFORE any stylesheet: stamps data-theme from
+      // localStorage synchronously so the very first paint already uses the
+      // right theme. Without this, the page renders once with the dark :root
+      // default (tokens.css has no light styles until [data-theme="light"] is
+      // present), then initTheme() in main.tsx flips it — visible as a
+      // dark-then-light flash for light-theme users. Mirrors initTheme()'s
+      // storage key/default; kept a call to initTheme() too since React
+      // hasn't mounted yet and this only handles the synchronous first paint.
+      (function () {
+        try {
+          var stored = localStorage.getItem("theme");
+          var theme = stored === "light" || stored === "dark" ? stored : "dark";
+          document.documentElement.dataset.theme = theme;
+        } catch (e) {
+          document.documentElement.dataset.theme = "dark";
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>
-    <script type="module" src="/src/main.jsx"></script>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

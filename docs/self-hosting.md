@@ -1,0 +1,75 @@
+# Run AgentLens for a team
+
+The team stack uses a dedicated PostgreSQL volume, a FastAPI service serving the React frontend, and [OAuth2 Proxy](https://oauth2-proxy.github.io/oauth2-proxy/configuration/overview/) for browser sign-in. The local demo is a separate Compose project. Keep the default project names and keep their volumes separate. Never run the demo against a team database.
+
+## OIDC and deployment
+
+1. Choose an HTTPS origin, for example `https://dashboard.example.org`. Route it through your TLS reverse proxy to `127.0.0.1:4180` on the Docker host. Preserve the original Host, path and query string. Remove client-provided identity headers including `X-Forwarded-Email` and `X-Auth-Request-Email`. Keep FastAPI port 8000 private to the shared API and login network namespace.
+2. Create a confidential OIDC application for authorized team users. Register `https://dashboard.example.org/oauth2/callback` for browser login. Restrict app assignments at the IdP. Use an issuer that supplies a verified email and supports discovery.
+3. In the checkout, run `cp .env.example team.env` and `chmod 600 team.env`. Enter your exact issuer URL, client credentials, one permitted email domain, and the public HTTPS origin without a trailing slash. Replace every example domain. Generate the cookie secret with `openssl rand -base64 32 | tr '+/' '-_'`. Keep the file private.
+4. Configure the roles and selected integrations below. Start with `./scripts/team up -d --build`. The API applies migrations before serving requests. Check `./scripts/team ps -a` and `./scripts/team logs api login`. Open your HTTPS origin. Recreate both services together after changing identity settings.
+5. Back up PostgreSQL and the credentials volume before upgrades. Keep a separate backup of the MCP encryption key. Use `./scripts/team down` to stop without removing volumes. The team stack does not seed demo data.
+
+### Roles and security
+
+Browser users can see fleet analytics. A group filter changes the displayed scope and does not restrict authorization. Give access only to people permitted to view the underlying activity.
+
+- `ADMIN_EMAILS` grants cost data and the seat and budget administration pages.
+- `SECURITY_EMAILS` independently grants Security and its API. Set both lists for a person who needs both roles. Empty lists grant neither.
+- `SECURITY_INTERNAL_DOMAINS`, `SECURITY_INTERNAL_GITHUB_OWNERS`, `SECURITY_ALLOWED_EXTERNAL_EMAILS` and `SECURITY_KNOWN_ORG_IDS` define the organization's boundaries for posture findings. Use comma-separated values.
+- The static MCP credential carries administrative data access, including scoped ad hoc DataPrime queries. Protect it as a privileged secret. It does not grant the browser Security role.
+- Use separate random values for MCP, SCIM and ingest. Generate each independently with `openssl rand -hex 32`. Enable only the endpoints you need.
+
+### SCIM
+
+Set `SCIM_ENABLED=true` and `SCIM_BEARER_TOKEN`. Configure the IdP provisioning app with base URL `https://dashboard.example.org/scim/v2` and bearer authentication. The service implements ServiceProviderConfig and user and group listing, creation, retrieval, replacement, patching and deletion. Sync users before group membership. Match user email addresses to the telemetry identities. Deactivation changes directory data. Control browser access through IdP assignments.
+
+## MCP
+
+The **MCP Health** page reads connection telemetry. The **MCP server** exposes AgentLens data to clients. They can be used independently.
+
+Set `MCP_ENABLED=true` and `MCP_BEARER_TOKEN`. Configure a client for Streamable HTTP at `https://dashboard.example.org/mcp` using an Authorization bearer header. The dashboard route is `/mcp-health`.
+
+For individual OAuth sign-in, keep the static token configured and enable `MCP_OAUTH_ENABLED=true`. Register a second redirect URI ending in `/oauth/callback` on the same IdP client. Set `MCP_OAUTH_ENCRYPTION_KEY` to a fresh URL-safe base64 encoding of 32 random bytes. Use a separate key from the cookie secret. The provider must support RS256 ID tokens, verified email claims, PKCE and offline access. Client registration accepts loopback redirect URIs. Preserve the discovery, register, authorize, token, callback and revoke routes in the reverse proxy. Do not cache responses on these paths.
+
+| Tool group | Names |
+| --- | --- |
+| Activity | `query_usage`, `get_user_activity`, `list_sessions`, `get_findings` |
+| Engineering | `top_skills`, `top_repos`, `get_subagents`, `list_pull_requests`, `list_tickets`, `get_ticket` |
+| Administration | `seat_adoption`, `multi_seat_report`, `extra_usage_report`, `extra_usage_months`, `run_dataprime_query` |
+
+## Data and scheduled jobs
+
+AgentLens queries existing Coralogix data. It does not install hooks on employee devices. Set `CORALOGIX_QUERY_URL` for your region and supply a read-only `CORALOGIX_API_KEY` restricted to the intended dataset. Configure `CLAUDE_APPLICATION` for spans and `COWORK_APPLICATION` for Desktop logs. The [Claude Code queries](../backend/app/coralogix/queries.py), [Desktop queries](../backend/app/coralogix/cowork_queries.py) and [subagent queries](../backend/app/coralogix/subagent_queries.py) define the required fields. Session, skill, tool, repository and MCP events require matching producer instrumentation. Missing signals leave their corresponding views incomplete.
+
+```sh
+./scripts/team exec -T api python -m app.rollup --backfill 30
+./scripts/team exec -T api python -m app.rollup --backfill 3 --retry-failed
+```
+
+Use the [sample crontab](../scripts/jobs.crontab) for nightly rollups. Adjust the checkout path and use a UTC scheduler. No jobs are scheduled automatically. Today, recent sessions, span timelines and skill flows query the telemetry service directly. Historical views read PostgreSQL. Configure `JIRA_BASE_URL` and comma-separated `JIRA_PROJECT_KEYS` to link ticket keys.
+
+### Seats and extra usage
+
+Admins can import CSV files in the dashboard. For automated imports, set `INGEST_BEARER_TOKEN` and build the extension for your own origin.
+
+```sh
+python3 tools/claude-sync-extension/configure.py https://dashboard.example.org
+```
+
+Load the generated `tools/claude-sync-extension/dist` folder as an unpacked Chrome extension. In an authorized Claude admin session, map organizations in its options and set the upload token. The extension reads Claude admin exports and sends them to the configured origin. It stores the token in local extension storage. The write-only endpoints are POST requests to `/api/ingest/seats`, `/api/ingest/extra-usage` and `/api/ingest/budget`. If using session-based uploads instead, set `EXTENSION_ID` to allow the exact extension origin and sign in to the dashboard as an admin. Browser cookie policies can restrict this flow.
+
+### Slack
+
+Set `SLACK_BOT_TOKEN` and invite the bot to the selected private channel. The weekly digest and rollup failure alerts read the enabled `slack_digest_config` row. Create one in an empty configuration using your channel ID.
+
+```sql
+INSERT INTO slack_digest_config (channel, cron, enabled, sections)
+VALUES ('YOUR_CHANNEL_ID', '0 14 * * 1', true, '{}');
+```
+
+Set `SEAT_REVOCATION_CHANNEL` for the separate daily seat report. Preview messages with `./scripts/team exec -T api python -m app.integrations.slack --dry-run` and `./scripts/team exec -T api python -m app.integrations.slack.seat_revocation --dry-run` before scheduling delivery. Scheduled messages can contain user identities and financial details.
+
+## Deployment status
+
+The demo is packaged for local use. The team stack needs your own TLS endpoint, IdP and telemetry setup. Live identity, provisioning, client authorization, external data feeds and scheduled delivery have not been validated against a tenant in this release. Confirm access with separate member, admin and security accounts before connecting production data.

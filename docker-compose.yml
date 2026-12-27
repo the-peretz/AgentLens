@@ -1,59 +1,29 @@
+name: agentlens-demo
+include:
+  - compose.db.yml
 services:
-  credentials:
-    image: python:3.12-slim
-    volumes:
-      - credentials:/credentials
-    command:
-      - python
-      - -c
-      - |
-        from pathlib import Path
-        import secrets
-        password = Path('/credentials/password')
-        if not password.exists():
-            pending = password.with_suffix('.tmp')
-            pending.write_text(secrets.token_hex(32))
-            pending.chmod(0o444)
-            pending.replace(password)
-
-  db:
-    image: postgres:16-alpine
-    depends_on:
-      credentials:
-        condition: service_completed_successfully
-    environment:
-      POSTGRES_USER: agentlens
-      POSTGRES_DB: agentlens
-      POSTGRES_PASSWORD_FILE: /credentials/password
-    volumes:
-      - credentials:/credentials:ro
-      - data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "agentlens", "-d", "agentlens"]
-      interval: 3s
-      timeout: 3s
-      retries: 20
-
   api:
     build: .
     depends_on:
       db:
         condition: service_healthy
     environment:
-      PGHOST: db
-      PGDATABASE: agentlens
-      PGUSER: agentlens
-      PGPASSWORD_FILE: /credentials/password
+      DATABASE_PASSWORD_FILE: /credentials/password
+      AGENTLENS_DEMO: "true"
+      PUBLIC_BASE_URL: http://localhost:3000
     volumes:
       - credentials:/credentials:ro
     ports:
       - "127.0.0.1:3000:3000"
+    command:
+      - sh
+      - -ec
+      - |
+        alembic upgrade head
+        python -m app.demo
+        exec uvicorn app.main:app --host 0.0.0.0 --port 3000 --no-proxy-headers
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/health', timeout=3)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:3000/api/health', timeout=3)"]
       interval: 5s
       timeout: 4s
       retries: 12
-
-volumes:
-  data:
-  credentials:

@@ -1,19 +1,32 @@
 {
-  "name": "agentlens-demo",
+  "name": "agentlens",
   "private": true,
+  "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "build": "vite build",
-    "test": "node --test --test-concurrency=1"
+    "dev": "vite",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -b"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.62.11",
+    "lucide-react": "^0.469.0",
+    "react": "^19.2.8",
+    "react-dom": "^19.2.8",
+    "react-router": "^8.3.0",
+    "recharts": "^2.15.0",
     "@fontsource-variable/geist": "^6.0.1",
-    "@fontsource-variable/geist-mono": "^6.0.1",
-    "lucide-react": "^1.96.0",
-    "react": "^19.2.1",
-    "react-dom": "^19.2.1"
+    "@fontsource-variable/geist-mono": "^6.0.1"
   },
   "devDependencies": {
-    "vite": "^7.3.0"
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@vitejs/plugin-react": "^4.3.4",
+    "autoprefixer": "^10.4.20",
+    "postcss": "^8.4.49",
+    "tailwindcss": "^3.4.17",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.7"
   }
 }

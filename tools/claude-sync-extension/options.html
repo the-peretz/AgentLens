@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Claude Admin Sync</title>
+    <style>
+      body {
+        font:
+          14px system-ui,
+          sans-serif;
+        margin: 2rem auto;
+        max-width: 1100px;
+        padding: 0 1rem;
+        color: #202124;
+      }
+      h1 {
+        font-size: 1.5rem;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        margin: 1rem 0;
+      }
+      th,
+      td {
+        border-bottom: 1px solid #ddd;
+        padding: 0.55rem;
+        text-align: left;
+      }
+      input,
+      select,
+      button {
+        font: inherit;
+        padding: 0.4rem;
+      }
+      input.uuid {
+        width: 19rem;
+      }
+      #message {
+        min-height: 1.5em;
+        color: #a32626;
+      }
+      .toolbar {
+        display: flex;
+        gap: 0.5rem;
+        margin: 1rem 0;
+      }
+      #results td {
+        overflow-wrap: anywhere;
+      }
+      #status-bar {
+        padding: 0.8rem;
+        border-radius: 0.4rem;
+        margin: 1rem 0;
+      }
+      .tone-ok {
+        color: #18733c;
+      }
+      .tone-warn {
+        color: #946200;
+      }
+      .tone-error {
+        color: #a32626;
+      }
+      .tone-running {
+        color: #175ea8;
+      }
+      .tone-neutral {
+        color: #777;
+      }
+      #run-reason {
+        align-self: center;
+        color: #666;
+      }
+      #status-bar progress {
+        display: block;
+        width: 100%;
+        margin: 0.5rem 0;
+      }
+      .muted {
+        color: #777;
+        font-size: 0.85em;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Claude Admin Sync</h1>
+    <p>Map each Claude Team organization to its dashboard organization.</p>
+    <section id="status-bar" aria-live="polite">
+      <strong id="status-headline">No sync has run yet.</strong>
+      <progress id="sync-progress" hidden></progress>
+      <div id="next-run">No scheduled run</div>
+    </section>
+    <p id="message" role="status" aria-live="polite"></p>
+    <section aria-labelledby="upload-token-heading">
+      <h2 id="upload-token-heading">Upload token</h2>
+      <label for="ingest-token">Upload token</label>
+      <input
+        id="ingest-token"
+        type="password"
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button id="save-ingest-token" type="button">Save token</button>
+      <button id="clear-ingest-token" type="button">Clear token</button>
+      <p id="ingest-token-status" role="status" aria-live="polite"></p>
+    </section>
+    <div class="toolbar">
+      <button id="load-orgs" type="button">Load my orgs</button>
+      <button id="add-org" type="button">Add org</button>
+      <button id="save" type="button">Save mapping</button>
+      <button id="run-now" type="button">Run now</button>
+      <span id="run-reason"></span>
+    </div>
+    <table>
+      <thead>
+        <tr>
+          <th>Claude org UUID</th>
+          <th>Label</th>
+          <th>Seats org</th>
+          <th>Extra usage org</th>
+          <th>Status</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody id="orgs"></tbody>
+    </table>
+    <h2>Last run</h2>
+    <table id="results">
+      <thead>
+        <tr>
+          <th>Organization</th>
+          <th>Step</th>
+          <th>State</th>
+          <th>What to do</th>
+          <th>Detail</th>
+        </tr>
+      </thead>
+      <tbody id="last-results"></tbody>
+    </table>
+    <script type="module" src="src/options.js"></script>
+  </body>
+</html>

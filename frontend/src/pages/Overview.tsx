@@ -1,0 +1,418 @@
+import { Link } from "react-router";
+import { ApiError } from "../api/client";
+import { useGroups, useOverview, useOverviewToday } from "../api/hooks";
+import type { OverviewResponse, TopModel, TopSkill } from "../api/types";
+import { Card } from "../components/ui/Card";
+import { StatTile } from "../components/ui/StatTile";
+import { BarInCell } from "../components/ui/BarInCell";
+import { EmptyState } from "../components/ui/EmptyState";
+import { ErrorState } from "../components/ui/ErrorState";
+import { StatTileRowSkeleton, ChartSkeleton } from "../components/ui/Skeletons";
+import { AreaTrend } from "../components/charts/AreaTrend";
+import { Bars } from "../components/charts/Bars";
+import { chartColor } from "../components/charts/chartTheme";
+import { LiveBanner } from "../components/layout/LiveBanner";
+import { GroupFilter } from "../components/GroupFilter";
+import { useDateRange } from "../lib/useDateRange";
+import { useGroupFilter } from "../lib/useGroupFilter";
+import { usePageTitle } from "../lib/usePageHeader";
+import { useViewer } from "../lib/viewer";
+import { fmtUsd, fmtPct, fmtRelative, fmtTokens } from "../lib/format";
+
+function daySpan(from: string, to: string): number {
+  const fromMs = new Date(`${from}T00:00:00Z`).getTime();
+  const toMs = new Date(`${to}T00:00:00Z`).getTime();
+  const days = Math.round((toMs - fromMs) / 86_400_000);
+  return Math.max(1, days);
+}
+
+export function Overview() {
+  usePageTitle("Overview");
+
+  const { isAdmin, demo } = useViewer();
+  const range = useDateRange();
+  const days = daySpan(range.from, range.to);
+  const { group } = useGroupFilter();
+  const groups = useGroups();
+
+  const today = useOverviewToday();
+  const overview = useOverview(range, group ?? undefined);
+
+  const todayDegraded =
+    (today.data?.live_unavailable ?? false) || today.isError;
+
+  const foundGroup = group
+    ? groups.data?.groups.find((g) => g.name === group)
+    : undefined;
+  const matchedCount =
+    group && foundGroup && overview.data
+      ? {
+          members: foundGroup.member_count,
+          withTelemetry: overview.data.kpis.active_users_30d,
+        }
+      : null;
+
+  return (
+    <div className="flex w-full max-w-[1400px] flex-col gap-4">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex-1" />
+        <div className="flex flex-col items-end gap-1">
+          <GroupFilter matchedCount={matchedCount} />
+          {matchedCount && (
+            <span className="text-[10.5px] text-faint">
+              "with telemetry" = active in the last 30 days, not necessarily the
+              viewed range
+            </span>
+          )}
+        </div>
+      </div>
+      <LiveBanner visible={todayDegraded} />
+      {group && (
+        <p className="text-[11.5px] text-faint">
+          "Today" figures are fleet-wide — not group-scoped.
+        </p>
+      )}
+
+      {/* "Today" strip */}
+      {today.isLoading ? (
+        <StatTileRowSkeleton count={3} />
+      ) : (
+        <div className="grid grid-cols-3 gap-3">
+          <StatTile
+            label="Active users today"
+            value={todayDegraded ? "—" : (today.data?.active_users ?? "—")}
+            sub={
+              demo ? "Simulated activity" : today.data
+                ? `as of ${fmtRelative(today.data.as_of)} · live, ~5 min cache`
+                : undefined
+            }
+            live
+            liveDegraded={todayDegraded}
+          />
+          <StatTile
+            label="Sessions today"
+            value={todayDegraded ? "—" : (today.data?.sessions ?? "—")}
+            sub={
+              demo ? "Simulated activity" : today.data
+                ? `as of ${fmtRelative(today.data.as_of)} · live, ~5 min cache`
+                : undefined
+            }
+            live
+            liveDegraded={todayDegraded}
+          />
+          {isAdmin && (
+            <StatTile
+              label="Cost today"
+              value={todayDegraded ? "—" : fmtUsd(today.data?.cost_usd)}
+              sub={
+                demo ? "Simulated activity" : today.data
+                  ? `as of ${fmtRelative(today.data.as_of)} · live, ~5 min cache`
+                  : undefined
+              }
+              live
+              liveDegraded={todayDegraded}
+            />
+          )}
+        </div>
+      )}
+
+      {/* KPI row */}
+      {overview.isLoading ? (
+        <StatTileRowSkeleton count={isAdmin ? 8 : 7} />
+      ) : overview.isError || !overview.data ? (
+        <ErrorState
+          label={
+            overview.error instanceof ApiError && overview.error.status === 404
+              ? `Unknown group: ${group}`
+              : "Couldn't load KPI data"
+          }
+        />
+      ) : (
+        <OverviewKpiRow data={overview.data} days={days} isAdmin={isAdmin} />
+      )}
+
+      {/* Hero charts */}
+      <div
+        className={
+          isAdmin ? "grid grid-cols-[3fr_2fr] gap-3" : "grid grid-cols-1 gap-3"
+        }
+      >
+        {isAdmin && (
+          <Card
+            title="Cost trend"
+            actions={
+              <span className="text-[11.5px] text-faint">daily spend, USD</span>
+            }
+          >
+            {overview.isLoading ? (
+              <ChartSkeleton height={190} />
+            ) : overview.isError || !overview.data ? (
+              <ErrorState label="Couldn't load cost data" />
+            ) : overview.data.cost_trend.length === 0 ? (
+              <EmptyState label="No cost data in range" />
+            ) : (
+              <figure className="m-0">
+                <AreaTrend
+                  data={overview.data.cost_trend.map((p) => ({
+                    date: p.date,
+                    value: p.cost_usd,
+                  }))}
+                  formatValue={(n) => fmtUsd(n, { decimals: 0 })}
+                />
+                <ul className="sr-only" aria-label="Daily cost data">
+                  {overview.data.cost_trend.map((p) => (
+                    <li key={p.date}>
+                      {p.date}: {fmtUsd(p.cost_usd)}
+                    </li>
+                  ))}
+                </ul>
+              </figure>
+            )}
+          </Card>
+        )}
+        <Card
+          title="API errors"
+          actions={<span className="text-[11.5px] text-faint">per day</span>}
+        >
+          {overview.isLoading ? (
+            <ChartSkeleton height={190} />
+          ) : overview.isError || !overview.data ? (
+            <ErrorState label="Couldn't load error data" />
+          ) : overview.data.error_trend.length === 0 ? (
+            <EmptyState label="No error data in range" />
+          ) : (
+            <figure className="m-0">
+              <Bars
+                data={overview.data.error_trend.map((p) => ({ ...p }))}
+                dataKey="api_errors"
+                colorForRow={(row, defaultColor) => {
+                  const v = row.api_errors as number;
+                  if (v >= 30) return "var(--red)";
+                  if (v >= 12) return "var(--amber)";
+                  return defaultColor;
+                }}
+              />
+              <ul className="sr-only" aria-label="Daily API error data">
+                {overview.data.error_trend.map((p) => (
+                  <li key={p.date}>
+                    {p.date}: {p.api_errors.toLocaleString()} errors
+                  </li>
+                ))}
+              </ul>
+            </figure>
+          )}
+        </Card>
+      </div>
+
+      {/* Bottom: top models / top skills */}
+      <div className="grid grid-cols-2 gap-3">
+        <Card
+          title="Top models"
+          actions={
+            <Link to="/usage" className="text-[11.5px] text-accent">
+              View usage →
+            </Link>
+          }
+        >
+          {overview.isLoading ? (
+            <ChartSkeleton height={140} />
+          ) : overview.isError || !overview.data ? (
+            <ErrorState label="Couldn't load model usage" />
+          ) : overview.data.top_models === undefined ? (
+            <EmptyState label="Not group-scoped — model usage is fleet-wide only" />
+          ) : overview.data.top_models.length === 0 ? (
+            <EmptyState label="No model usage in range" />
+          ) : (
+            <TopModelsList
+              models={overview.data.top_models}
+              isAdmin={isAdmin}
+            />
+          )}
+        </Card>
+        <Card
+          title="Top skills"
+          actions={
+            <Link to="/skills" className="text-[11.5px] text-accent">
+              All skills →
+            </Link>
+          }
+        >
+          {overview.isLoading ? (
+            <ChartSkeleton height={140} />
+          ) : overview.isError || !overview.data ? (
+            <ErrorState label="Couldn't load skill invocations" />
+          ) : overview.data.top_skills.length === 0 ? (
+            <EmptyState label="No skill invocations in range" />
+          ) : (
+            <TopSkillsList skills={overview.data.top_skills} />
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}
+
+function OverviewKpiRow({
+  data,
+  days,
+  isAdmin,
+}: {
+  data: OverviewResponse;
+  days: number;
+  isAdmin: boolean;
+}) {
+  const kpis = data.kpis;
+
+  const hasPrevMonth = kpis.cost_prev_month > 0;
+  const hasMtdData = kpis.cost_mtd > 0;
+  const mtdMonth = kpis.cost_mtd_month;
+  const mtdInRange = mtdMonth !== null;
+  const mtdMonthLabel = mtdMonth
+    ? new Date(`${mtdMonth}T00:00:00Z`).toLocaleString("en-US", {
+        month: "long",
+        timeZone: "UTC",
+      })
+    : null;
+  const showCostDelta = hasPrevMonth && hasMtdData && mtdInRange;
+  const costDelta = showCostDelta
+    ? (kpis.cost_mtd - kpis.cost_prev_month) / kpis.cost_prev_month
+    : 0;
+  const costRose = costDelta > 0;
+
+  const totalErrors = data.error_trend.reduce(
+    (sum, p) => sum + p.api_errors,
+    0,
+  );
+  const hasErrorRate = kpis.total_requests !== undefined;
+  const errorRate =
+    hasErrorRate && kpis.total_requests! > 0
+      ? totalErrors / kpis.total_requests!
+      : 0;
+
+  const avgSessionsPerDay = days > 0 ? kpis.total_sessions / days : 0;
+
+  return (
+    <div
+      className={
+        isAdmin
+          ? "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8"
+          : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7"
+      }
+    >
+      <StatTile label="Active users (7d)" value={kpis.active_users_7d} />
+      <StatTile label="Active users (30d)" value={kpis.active_users_30d} />
+      {isAdmin && (
+        <StatTile
+          label={mtdMonthLabel ? `Cost MTD (${mtdMonthLabel})` : "Cost MTD"}
+          value={mtdInRange ? fmtUsd(kpis.cost_mtd) : "Not in range"}
+          delta={
+            showCostDelta
+              ? {
+                  value: `${fmtPct(Math.abs(costDelta))} vs prev month (${fmtUsd(kpis.cost_prev_month)})`,
+                  direction: costRose ? "up" : "down",
+                  good: !costRose,
+                }
+              : undefined
+          }
+          sub={
+            hasMtdData ? "no prior-month data" : "no rollup data yet this month"
+          }
+        />
+      )}
+      <StatTile
+        label="Total sessions"
+        value={kpis.total_sessions}
+        sub={days > 0 ? `${avgSessionsPerDay.toFixed(0)} / day avg` : undefined}
+      />
+      <StatTile label="Subagents" value={kpis.total_subagents} />
+      <StatTile
+        label="Error rate"
+        value={hasErrorRate ? fmtPct(errorRate) : "—"}
+        sub={
+          hasErrorRate
+            ? `${totalErrors.toLocaleString()} errors`
+            : "not group-scoped"
+        }
+      />
+      {/* Token counts are not cost data — visible to every viewer, so these
+          two tiles sit outside the isAdmin gate above. */}
+      <StatTile
+        label="Input tokens"
+        value={fmtTokens(kpis.input_tokens)}
+        sub={`+ ${fmtTokens(kpis.cache_read_tokens)} cached`}
+      />
+      <StatTile
+        label="Output tokens"
+        value={fmtTokens(kpis.output_tokens)}
+        sub={`CLI ${fmtTokens(kpis.cli_output_tokens)} · Desktop ${fmtTokens(kpis.desktop_output_tokens)}`}
+      />
+    </div>
+  );
+}
+
+function TopModelsList({
+  models,
+  isAdmin,
+}: {
+  models: TopModel[];
+  isAdmin: boolean;
+}) {
+  const maxCost = isAdmin ? Math.max(...models.map((m) => m.cost_usd), 1) : 1;
+  return (
+    <div className="flex flex-col">
+      {models.map((m, i) => (
+        <Link
+          key={m.model}
+          to="/usage"
+          className={
+            isAdmin
+              ? "grid grid-cols-[170px_1fr_90px_70px] items-center gap-3 rounded-[7px] px-1.5 py-2 text-[12px] hover:bg-card-alt"
+              : "grid grid-cols-[170px_1fr] items-center gap-3 rounded-[7px] px-1.5 py-2 text-[12px] hover:bg-card-alt"
+          }
+        >
+          <span className="truncate font-mono text-[11.5px] text-primary">
+            {m.model}
+          </span>
+          {isAdmin && (
+            <>
+              <BarInCell
+                fraction={m.cost_usd / maxCost}
+                color={chartColor(i)}
+              />
+              <span className="text-right font-medium text-primary">
+                {fmtUsd(m.cost_usd)}
+              </span>
+            </>
+          )}
+          <span className="text-right text-[11px] text-faint">
+            {m.requests.toLocaleString()}
+          </span>
+        </Link>
+      ))}
+    </div>
+  );
+}
+
+function TopSkillsList({ skills }: { skills: TopSkill[] }) {
+  const maxInvocations = Math.max(...skills.map((s) => s.invocations), 1);
+  return (
+    <div className="flex flex-col">
+      {skills.map((s, i) => (
+        <Link
+          key={s.skill_name}
+          to={`/skills/${encodeURIComponent(s.skill_name)}`}
+          className="grid grid-cols-[22px_1fr_1fr_80px] items-center gap-3 rounded-[7px] px-1.5 py-2 text-[12px] hover:bg-card-alt"
+        >
+          <span className="text-[11px] text-faint">{i + 1}</span>
+          <span className="truncate font-medium text-primary">
+            {s.skill_name}
+          </span>
+          <BarInCell fraction={s.invocations / maxInvocations} />
+          <span className="text-right text-muted">
+            {s.invocations.toLocaleString()}
+          </span>
+        </Link>
+      ))}
+    </div>
+  );
+}

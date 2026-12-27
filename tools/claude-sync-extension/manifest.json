@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Claude Admin Sync",
+  "version": "1.0.0",
+  "description": "Sync Claude admin data to the AgentLens dashboard.",
+  "permissions": ["alarms", "storage", "notifications"],
+  "host_permissions": [
+    "https://claude.ai/*",
+    "https://dashboard.example.org/*"
+  ],
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "options_page": "options.html",
+  "action": { "default_title": "Claude Admin Sync" }
+}

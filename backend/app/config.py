@@ -1,0 +1,85 @@
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field, model_validator
+
+from pydantic_settings import BaseSettings
+
+
+class Settings(BaseSettings):
+    agentlens_demo: bool = False
+    database_url: str = ""
+    database_password_file: str = ""
+    oidc_email_domain: str = ""
+    extension_id: str = Field("", pattern=r"^([a-p]{32})?$")
+    claude_application: str = Field("claude-code", pattern=r"^[a-zA-Z0-9_.-]+$")
+    cowork_application: str = Field("cowork", pattern=r"^[a-zA-Z0-9_.-]+$")
+    coralogix_api_key: str = ""
+    coralogix_query_url: str = "https://api.eu1.coralogix.com/api/v1/dataprime/query"
+    cache_ttl_live_seconds: int = 300
+    cache_ttl_slow_seconds: int = 3600
+    mcp_enabled: bool = False
+    mcp_bearer_token: str = ""
+    mcp_oauth_enabled: bool = False
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    mcp_oauth_encryption_key: str = ""
+    oidc_issuer_url: str = ""
+    scim_enabled: bool = False
+    scim_bearer_token: str = ""
+    ingest_bearer_token: str = ""
+    max_body_bytes: int = 5_242_880
+    small_body_limit_bytes: int = 65_536
+    public_base_url: str = "http://localhost:8000"
+    dataprime_max_rows: int = 5_000
+    dataprime_max_window_days: int = 90
+    multi_seat_idle_days: int = 21
+    multi_seat_low_share_pct: float = 5.0
+    multi_seat_digest_enabled: bool = False
+    rollup_backfill_delay_seconds: float = 2.0
+    admin_emails: str = ""
+    security_emails: str = ""
+    security_internal_domains: str = ""
+    security_internal_github_owners: str = ""
+    security_allowed_external_emails: str = ""
+    security_known_org_ids: str = ""
+    jira_base_url: str = ""
+    jira_project_keys: str = ""
+    dev_viewer_email: str = ""
+
+    @model_validator(mode="after")
+    def configure(self):
+        if self.database_password_file:
+            password = Path(self.database_password_file).read_text().strip()
+            if not password or not password.isalnum():
+                raise ValueError("Expected a generated database password")
+            self.database_url = f"postgresql+psycopg://agentlens:{password}@db/agentlens"
+        if not self.database_url:
+            raise ValueError("Supply DATABASE_URL or DATABASE_PASSWORD_FILE")
+        credentials = [self.scim_bearer_token, self.mcp_bearer_token, self.ingest_bearer_token]
+        supplied = [t for t in credentials if t]
+        if len(set(supplied)) != len(supplied) or any(t.strip() != t for t in supplied):
+            raise ValueError("SCIM, MCP and ingest tokens must be distinct without whitespace")
+        if self.agentlens_demo:
+            if supplied or self.coralogix_api_key or self.scim_enabled or self.mcp_enabled:
+                raise ValueError("Configure integrations in team mode only")
+            self.dev_viewer_email = self.security_emails = self.admin_emails = "demo@example.org"
+            self.security_internal_domains = "example.org"
+            self.security_internal_github_owners = "example"
+        elif self.dev_viewer_email:
+            raise ValueError("DEV_VIEWER_EMAIL is not available in team mode")
+        if not self.agentlens_demo:
+            if not self.oidc_issuer_url.startswith("https://") or not self.oidc_email_domain:
+                raise ValueError("Team mode needs an HTTPS issuer and email domain")
+            if not self.public_base_url.startswith("https://") or self.public_base_url.endswith("/"):
+                raise ValueError("PUBLIC_BASE_URL must be an HTTPS origin with no trailing slash")
+        if self.mcp_oauth_enabled and not self.mcp_enabled:
+            raise ValueError("MCP OAuth requires MCP_ENABLED")
+        return self
+
+    model_config = {"env_file": ".env", "extra": "ignore"}
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

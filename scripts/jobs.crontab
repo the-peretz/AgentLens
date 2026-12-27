@@ -1,0 +1,5 @@
+# Use a UTC scheduler and adjust /opt/AgentLens to the checkout directory.
+0 3 * * * /opt/AgentLens/scripts/team exec -T api python -m app.rollup --backfill 3
+# Uncomment each Slack delivery only after reviewing the recipients and dry-run output.
+# 0 14 * * 1 /opt/AgentLens/scripts/team exec -T api python -m app.integrations.slack --days 7
+# 0 6 * * * /opt/AgentLens/scripts/team exec -T api python -m app.integrations.slack.seat_revocation

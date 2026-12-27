@@ -1,0 +1,727 @@
+import datetime as dt
+import logging
+import time
+from typing import Any, Protocol
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.orm import Session
+
+from app.config import get_settings
+from app.coralogix import cowork_queries as cq
+from app.coralogix import queries as q
+from app.coralogix import subagent_queries as sq
+from app.coralogix.client import DEFAULT_ROW_LIMIT
+from app.models import (
+    Base,
+    ClaudePullRequest,
+    DailyContextStats,
+    DailyCoworkHookStats,
+    DailyCoworkMcpStats,
+    DailyCoworkMcpToolStats,
+    DailyCoworkModelStats,
+    DailyCoworkPluginStats,
+    DailyCoworkToolStats,
+    DailyCoworkUserHookStats,
+    DailyCoworkUserMcpStats,
+    DailyCoworkUserStats,
+    DailyCoworkUserToolStats,
+    DailyImpactStats,
+    DailyMcpStats,
+    DailyMcpUserStats,
+    DailyModelStats,
+    DailyOrgUsage,
+    DailyRepoImpactStats,
+    DailyRepoStats,
+    DailySkillStats,
+    DailySkillTokenStats,
+    DailySubagentModelStats,
+    DailySubagentSessionStats,
+    DailySubagentStats,
+    DailyToolStats,
+    DailyUserCommandStats,
+    DailyUserModelConsistency,
+    DailyUserStats,
+    DailyUserToolStats,
+    OrgSwitch,
+    RollupRun,
+    SessionActivity,
+    SessionModelUsage,
+    SessionSummary,
+)
+from app.rollup import aggregate as agg
+from app.rollup import cowork_aggregate as cagg
+from app.rollup import subagent_aggregate as sagg
+
+log = logging.getLogger(__name__)
+
+_sleep = time.sleep
+
+
+class QueryClient(Protocol):
+    def query(self, query: str, start: dt.datetime, end: dt.datetime) -> list[dict]: ...
+
+
+def _require_uncapped(rows: list[dict], name: str) -> list[dict]:
+    """Refuse a result that hit the query row cap: the day would be silently partial.
+
+    The message carries a count only, never row content: it lands in
+    rollup_runs.error.
+    """
+    if len(rows) >= DEFAULT_ROW_LIMIT:
+        raise RuntimeError(
+            f"{name} returned {len(rows)} rows, at the {DEFAULT_ROW_LIMIT}-row cap; "
+            "refusing a truncated day"
+        )
+    return rows
+
+
+SWEEP_LOOKBACK_DAYS = 3
+_IN_CHUNK = 500  # SQLite's bound-variable cap is lower than Postgres's
+
+
+def _bounds(day: dt.date) -> tuple[dt.datetime, dt.datetime]:
+    start = dt.datetime(day.year, day.month, day.day)
+    return start, start + dt.timedelta(days=1)
+
+
+def _session_metric_bounds(day: dt.date) -> tuple[dt.datetime, dt.datetime]:
+    """Window for a day's *per-session* end/aggregate queries: [day, day+2).
+
+    Sessions cross midnight. A session that starts 23:00 on day N and stops
+    01:00 on day N+1 emits its `session.stop` span — and roughly half its
+    `api.request`/`tool.result` spans — on day N+1, outside the [N, N+1) window
+    used for the day-partitioned rollups. Querying the per-session aggregates
+    over [N, N+2) instead means day N's own rollup captures the whole session
+    whenever it runs after the following day's data has landed (the normal
+    nightly case), rather than permanently recording ended_at=NULL and only
+    the pre-midnight share of the cost.
+
+    The wider window cannot double-count: these queries are `groupby session_id
+    aggregate`, so each span is attributed to exactly one session total, and
+    `_upsert_sessions` writes one row per session. Sessions belonging to day
+    N+1 also appear in this window; they are filtered out by
+    `build_session_summaries`, which only emits rows for session_ids present in
+    the (still day-scoped) `session.start` meta rows.
+    """
+    start = dt.datetime(day.year, day.month, day.day)
+    return start, start + dt.timedelta(days=2)
+
+
+def _replace_day(db: Session, model: type[Base], day: dt.date, rows: list[dict]) -> int:
+    db.execute(delete(model).where(model.date == day))  # type: ignore[attr-defined]
+    for row in rows:
+        db.add(model(**row))
+    return len(rows)
+
+
+def _upsert_sessions(db: Session, rows: list[dict]) -> int:
+    """Insert or update session rows, never regressing a known value.
+
+    Plain `db.merge` overwrites every column, so a re-observation over a
+    narrower window (or a day whose spans are only half of the session) would
+    clobber a previously-resolved `ended_at` back to NULL. Monotonic-by-field
+    merge instead: `started_at` only moves earlier, `ended_at` only later, and
+    the activity counters (prompts, tool calls, errors) only grow.
+
+    `cost_usd` and the token totals of an *existing* row are never touched
+    here: `session_breakdown` owns them and assigns the sum of the session's
+    daily usage rows. A newly inserted row carries this window's values only
+    until `session_breakdown` assigns the real ones.
+    """
+    for row in rows:
+        existing = db.get(SessionSummary, row["session_id"])
+        if existing is None:
+            db.add(SessionSummary(**row))
+            continue
+        _apply_session_metrics(existing, row)
+        for field in ("user_email", "user_name", "repo", "branch", "model", "terminal_type"):
+            if field in row and row[field]:
+                setattr(existing, field, row[field])
+        started_at = row.get("started_at")
+        if started_at is not None and (
+            existing.started_at is None or started_at < existing.started_at
+        ):
+            existing.started_at = started_at
+    return len(rows)
+
+
+def _assign_summary_costs(db: Session, session_ids: set[str]) -> int:
+    """Set cost and tokens on each existing summary to its usage-row totals.
+
+    The sum runs over *all* dates of `session_model_usage`, so a session that
+    spans days (or was resumed) always equals its per-day split regardless of
+    which day was rolled up last. Assignment, never max: a stale too-high
+    value is corrected down. Sessions with no `session_summaries` row (no
+    `session.start`) are skipped. Returns the number of rows assigned.
+    """
+    db.flush()
+    ids = sorted(session_ids)
+    assigned = 0
+    for i in range(0, len(ids), _IN_CHUNK):
+        chunk = ids[i : i + _IN_CHUNK]
+        totals = {
+            sid: (cost, inp, out)
+            for sid, cost, inp, out in db.execute(
+                select(
+                    SessionModelUsage.session_id,
+                    func.sum(SessionModelUsage.cost_usd),
+                    func.sum(SessionModelUsage.input_tokens),
+                    func.sum(SessionModelUsage.output_tokens),
+                )
+                .where(SessionModelUsage.session_id.in_(chunk))
+                .group_by(SessionModelUsage.session_id)
+            )
+        }
+        for summary in db.execute(
+            select(SessionSummary).where(SessionSummary.session_id.in_(chunk))
+        ).scalars():
+            cost, inp, out = totals.get(summary.session_id, (0.0, 0, 0))
+            summary.cost_usd = float(cost or 0.0)
+            summary.input_tokens = int(inp or 0)
+            summary.output_tokens = int(out or 0)
+            assigned += 1
+    return assigned
+
+
+def _upsert_pull_requests(db: Session, rows: list[dict]) -> int:
+    """Insert PRs by url; a re-sighting never regresses what is known.
+
+    The same PR url is seen again on re-runs and on later days, so rows are not
+    day-keyed. The earliest sighting owns `created_at` and the session behind
+    it, but only when it comes from the same user: span tags are client-supplied,
+    so another user's earlier-stamped span must not take a PR over. Blank
+    title/branches are filled from any later sighting.
+    """
+    for row in rows:
+        existing = db.get(ClaudePullRequest, row["pr_url"])
+        if existing is None:
+            db.add(ClaudePullRequest(**row))
+            continue
+        same_owner = row["user_email"].lower() == existing.user_email.lower()
+        if same_owner and row["created_at"] < existing.created_at:
+            for field in ("created_at", "session_id", "user_email", "github_login", "source"):
+                setattr(existing, field, row[field])
+        for field in ("title", "head_branch", "base_branch"):
+            if not getattr(existing, field) and row[field]:
+                setattr(existing, field, row[field])
+    return len(rows)
+
+
+def _apply_session_metrics(existing: SessionSummary, metrics: dict) -> bool:
+    """Apply end/activity fields to a session row; True if anything changed.
+
+    Deliberately leaves `cost_usd` / `input_tokens` / `output_tokens` alone
+    (see `_assign_summary_costs`), and moves `ended_at` only forward.
+    """
+    changed = False
+    ended_at = metrics.get("ended_at")
+    if ended_at is not None and (existing.ended_at is None or ended_at > existing.ended_at):
+        existing.ended_at = ended_at
+        changed = True
+    for field in ("prompts", "tool_calls", "api_errors"):
+        if field not in metrics:
+            continue
+        new = metrics[field]
+        if new is not None and new > (getattr(existing, field) or 0):
+            setattr(existing, field, new)
+            changed = True
+    return changed
+
+
+def _sweep_unfinished_sessions(db: Session, day: dt.date, client: QueryClient) -> int:
+    """Re-resolve sessions from earlier days that still have no `ended_at`.
+
+    The widened [day, day+2) window in `_session_metric_bounds` fixes the
+    common case, but not every one: if day N's rollup ran *before* day N+1's
+    spans existed (a same-day/backfill-catch-up run), the cross-midnight
+    session was written with ended_at=NULL (and a partial window cost), and day N's
+    rollup will not run again. This sweep, part of day N+1's own rollup, picks
+    up exactly those rows — sessions started within the lookback window and
+    still open — and re-queries the per-session end/aggregate views over a
+    window that covers them, so the session ends up with the correct
+    `ended_at` after the day N+1 rollup regardless of when day N ran. Cost is
+    not repaired here: `session_breakdown` assigns it from the daily usage rows.
+
+    Idempotent by construction: it only ever moves values forward (see
+    `_apply_session_metrics`) and stops touching a session once `ended_at` is
+    set, so re-running any day is a no-op on already-repaired rows.
+    """
+    since = dt.datetime(day.year, day.month, day.day) - dt.timedelta(days=SWEEP_LOOKBACK_DAYS)
+    open_ids = set(
+        db.execute(
+            select(SessionSummary.session_id).where(
+                SessionSummary.ended_at.is_(None),
+                SessionSummary.started_at.is_not(None),
+                SessionSummary.started_at >= since,
+            )
+        ).scalars()
+    )
+    if not open_ids:
+        return 0
+    start, end = since, dt.datetime(day.year, day.month, day.day) + dt.timedelta(days=2)
+
+    def run(query: str) -> list[dict]:
+        return client.query(query, start, end)
+
+    metrics = agg.build_session_metrics(
+        open_ids,
+        end_rows=run(q.q_session_end()),
+        api_rows=run(q.q_session_api()),
+        tool_rows=run(q.q_session_tools()),
+        prompt_rows=run(q.q_session_prompts()),
+        error_rows=run(q.q_session_errors()),
+    )
+    repaired = 0
+    for sid, row in metrics.items():
+        existing = db.get(SessionSummary, sid)
+        if existing is not None and _apply_session_metrics(existing, row):
+            repaired += 1
+    return repaired
+
+
+def _record_run(
+    db: Session, day: dt.date, job: str, status: str, rows: int, error: str = ""
+) -> None:
+    existing = db.execute(
+        select(RollupRun).where(RollupRun.run_date == day, RollupRun.job == job)
+    ).scalar_one_or_none()
+    if existing is None:
+        existing = RollupRun(run_date=day, job=job)
+        db.add(existing)
+    existing.status = status
+    existing.rows = rows
+    existing.error = error[:2000]
+    existing.completed_at = dt.datetime.utcnow()
+
+
+def _build_jobs(db: Session, day: dt.date, client: QueryClient) -> dict[str, Any]:
+    """Single source of truth for the rollup job table.
+
+    JOBS is derived from this function's keys (see below), in insertion
+    order, instead of being hand-maintained as a parallel list — so a job
+    added or removed here can never silently drift out of sync with JOBS
+    (and therefore with backfill's "are all jobs done for this day" check).
+    """
+    start, end = _bounds(day)
+    sess_start, sess_end = _session_metric_bounds(day)
+
+    def run(query: str) -> list[dict]:
+        return client.query(query, start, end)
+
+    def run_session(query: str) -> list[dict]:
+        """Per-session end/aggregate query, over the cross-midnight window."""
+        return client.query(query, sess_start, sess_end)
+
+    def session_breakdown_job() -> int:
+        usage = agg.build_session_model_usage(day, run(q.q_session_model_usage()))
+        activity = agg.build_session_activity(day, run(q.q_session_active_time()))
+        previous_ids = set(
+            db.execute(
+                select(SessionModelUsage.session_id).where(SessionModelUsage.date == day)
+            ).scalars()
+        )
+        n = _replace_day(db, SessionModelUsage, day, usage)
+        n += _replace_day(db, SessionActivity, day, activity)
+        _assign_summary_costs(db, previous_ids | {r["session_id"] for r in usage})
+        return n
+
+    def sessions_job() -> int:
+        n = _upsert_sessions(
+            db,
+            agg.build_session_summaries(
+                meta_rows=run(q.q_session_meta()),
+                end_rows=run_session(q.q_session_end()),
+                api_rows=run_session(q.q_session_api()),
+                tool_rows=run_session(q.q_session_tools()),
+                prompt_rows=run_session(q.q_session_prompts()),
+                error_rows=run_session(q.q_session_errors()),
+                model_rows=run_session(q.q_session_models()),
+            ),
+        )
+        db.flush()
+        _sweep_unfinished_sessions(db, day, client)
+        return n
+
+    def subagents_job() -> int:
+        pad = dt.timedelta(minutes=sagg.NO_STOP_WINDOW_MINUTES)
+        start_rows = _require_uncapped(
+            client.query(sq.q_subagent_starts(), start - pad, end), "subagents"
+        )
+        stop_rows = _require_uncapped(
+            client.query(sq.q_subagent_stops(), start - pad, end + dt.timedelta(days=1)),
+            "subagents",
+        )
+        launches = sagg.build_launches(start_rows, stop_rows)
+        stats, sessions = sagg.build_subagent_daily(day, launches)
+        stop_types, stop_sessions = sagg.build_stop_index(day, stop_rows)
+        request_sessions = sorted({x.session_id for x in launches} | stop_sessions)
+        requests = sagg.fetch_request_rows(run, request_sessions)
+        day_models = _require_uncapped(run(q.q_models_daily()), "subagents")
+        n = _replace_day(db, DailySubagentStats, day, stats)
+        n += _replace_day(db, DailySubagentSessionStats, day, sessions)
+        n += _replace_day(
+            db, DailySubagentModelStats, day,
+            sagg.build_subagent_model_daily(
+                day, launches, requests, day_models, stop_types
+            ),
+        )
+        return n
+
+    return {
+        "users": lambda: _replace_day(
+            db, DailyUserStats, day,
+            agg.merge_user_daily(
+                day,
+                api_rows=run(q.q_api_by_user()),
+                session_rows=run(q.q_sessions_by_user()),
+                prompt_rows=run(q.q_prompts_by_user()),
+                tool_rows=run(q.q_tools_by_user()),
+                subagent_rows=run(q.q_subagents_by_user()),
+                error_rows=run(q.q_errors_by_user()),
+                model_rows=run(q.q_models_by_user()),
+            ),
+        ),
+        "models": lambda: _replace_day(
+            db, DailyModelStats, day, agg.build_model_daily(day, run(q.q_models_daily()))
+        ),
+        "skills": lambda: _replace_day(
+            db, DailySkillStats, day,
+            agg.build_skill_daily(day, run(q.q_skill_invokes()), run(q.q_skill_results())),
+        ),
+        "skill_tokens": lambda: _replace_day(
+            db, DailySkillTokenStats, day,
+            agg.build_skill_token_daily(
+                day, run(q.q_skill_turns()), run(q.q_api_by_turn())
+            ),
+        ),
+        "repos": lambda: _replace_day(
+            db, DailyRepoStats, day,
+            agg.build_repo_daily(day, run(q.q_repo_sessions()), run(q.q_repo_file_ops())),
+        ),
+        "context": lambda: _replace_day(
+            db, DailyContextStats, day, agg.build_context_daily(day, run(q.q_context_loads()))
+        ),
+        "impact": lambda: _replace_day(
+            db, DailyImpactStats, day, agg.build_impact_daily(day, run(q.q_impact_metrics()))
+        ),
+        "repo_impact": lambda: _replace_day(
+            db, DailyRepoImpactStats, day,
+            agg.build_repo_impact_daily(day, run(q.q_repo_impact_metrics())),
+        ),
+        "mcp": lambda: _replace_day(
+            db, DailyMcpStats, day, agg.build_mcp_daily(day, run(q.q_mcp_connections()))
+        ),
+        "mcp_users": lambda: _replace_day(
+            db, DailyMcpUserStats, day,
+            agg.build_mcp_user_daily(day, run(q.q_mcp_user_connections())),
+        ),
+        "tools": lambda: _replace_day(
+            db, DailyToolStats, day, agg.build_tool_daily(day, run(q.q_tool_results()))
+        ),
+        "user_tools": lambda: _replace_day(
+            db, DailyUserToolStats, day,
+            agg.build_user_tool_daily(
+                day, _require_uncapped(run(q.q_user_tool_results()), "user_tools")
+            ),
+        ),
+        "user_commands": lambda: _replace_day(
+            db, DailyUserCommandStats, day,
+            agg.build_user_command_daily(
+                day, _require_uncapped(run(q.q_user_bash_commands()), "user_commands")
+            ),
+        ),
+        "sessions": sessions_job,
+        "cowork_users": lambda: _replace_day(
+            db, DailyCoworkUserStats, day,
+            cagg.build_cowork_user_daily(
+                day,
+                api_rows=run(cq.q_cowork_api_by_user()),
+                tool_rows=run(cq.q_cowork_tool_results_by_user()),
+                error_rows=[],
+            ),
+        ),
+        "cowork_models": lambda: _replace_day(
+            db, DailyCoworkModelStats, day,
+            cagg.build_cowork_model_daily(day, run(cq.q_cowork_models())),
+        ),
+        "cowork_tools": lambda: _replace_day(
+            db, DailyCoworkToolStats, day,
+            cagg.build_cowork_tool_daily(
+                day,
+                result_rows=run(cq.q_cowork_tool_results()),
+                decision_rows=run(cq.q_cowork_tool_decisions()),
+            ),
+        ),
+        "cowork_hooks": lambda: _replace_day(
+            db, DailyCoworkHookStats, day,
+            cagg.build_cowork_hook_daily(day, run(cq.q_cowork_hooks())),
+        ),
+        "cowork_plugins": lambda: _replace_day(
+            db, DailyCoworkPluginStats, day,
+            cagg.build_cowork_plugin_daily(day, run(cq.q_cowork_plugins())),
+        ),
+        "cowork_mcp": lambda: _replace_day(
+            db, DailyCoworkMcpStats, day,
+            cagg.build_cowork_mcp_daily(day, run(cq.q_cowork_mcp_connections())),
+        ),
+        "cowork_mcp_tools": lambda: _replace_day(
+            db, DailyCoworkMcpToolStats, day,
+            cagg.build_cowork_mcp_tool_daily(day, run(cq.q_cowork_mcp_tool_cost())),
+        ),
+        "cowork_user_tools": lambda: _replace_day(
+            db, DailyCoworkUserToolStats, day,
+            cagg.build_cowork_user_tool_daily(
+                day,
+                _require_uncapped(run(cq.q_cowork_user_tool_results()), "cowork_user_tools"),
+                _require_uncapped(run(cq.q_cowork_user_tool_decisions()), "cowork_user_tools"),
+            ),
+        ),
+        "cowork_user_hooks": lambda: _replace_day(
+            db, DailyCoworkUserHookStats, day,
+            cagg.build_cowork_user_hook_daily(
+                day, _require_uncapped(run(cq.q_cowork_user_hooks()), "cowork_user_hooks")
+            ),
+        ),
+        "cowork_user_mcp": lambda: _replace_day(
+            db, DailyCoworkUserMcpStats, day,
+            cagg.build_cowork_user_mcp_daily(
+                day,
+                _require_uncapped(run(cq.q_cowork_mcp_user_connections()), "cowork_user_mcp"),
+            ),
+        ),
+        "model_consistency": lambda: _replace_day(
+            db, DailyUserModelConsistency, day,
+            agg.build_model_consistency_daily(day, run(q.q_session_model_turns())),
+        ),
+        "org_usage": lambda: _replace_day(
+            db,
+            DailyOrgUsage,
+            day,
+            agg.build_org_usage_daily(
+                day, run(q.q_org_usage()), run(cq.q_cowork_org_usage()),
+                run(q.q_org_limit_errors()),
+            ),
+        ),
+        "org_switches": lambda: _replace_day(
+            db, OrgSwitch, day, _build_org_switches(day, start, end, client)
+        ),
+        "pull_requests": lambda: _upsert_pull_requests(
+            db, agg.build_pull_requests(run(q.q_pr_created()))
+        ),
+        "session_breakdown": session_breakdown_job,
+        "subagents": subagents_job,
+    }
+
+
+def _build_org_switches(day: dt.date, start: dt.datetime, end: dt.datetime,
+                        client: QueryClient) -> list[dict]:
+    window_start = start - dt.timedelta(days=1)
+    org_rows = client.query(q.q_org_usage(), window_start, end)
+    org_rows.extend(client.query(cq.q_cowork_org_usage(), window_start, end))
+    orgs_by_email: dict[str, set[str]] = {}
+    raw_emails_by_email: dict[str, set[str]] = {}
+    for row in org_rows:
+        email = str(row.get("user_email") or "")
+        org_id = str(row.get("org_id") or "")
+        if email and org_id:
+            orgs_by_email.setdefault(email.lower(), set()).add(org_id)
+            raw_emails_by_email.setdefault(email.lower(), set()).add(email)
+
+    emails = []
+    for email in sorted(email for email, orgs in orgs_by_email.items() if len(orgs) > 1):
+        try:
+            email = q.safe_email(email)
+        except ValueError:
+            log.warning("dropping invalid multi-org email %r", email)
+        else:
+            emails.append(email)
+
+    sessions: list[dict] = []
+    limit_start = start - dt.timedelta(minutes=agg.LIMIT_WINDOW_MINUTES)
+    session_emails = sorted({raw for email in emails for raw in raw_emails_by_email[email]})
+    for offset in range(0, len(session_emails), q.EMAIL_BATCH):
+        batch = session_emails[offset:offset + q.EMAIL_BATCH]
+        sessions.extend(client.query(q.q_org_sessions(batch), window_start, end))
+        sessions.extend(client.query(cq.q_cowork_org_sessions(batch), window_start, end))
+    errors = client.query(q.q_org_limit_errors(), limit_start, end)
+    return agg.detect_org_switches(day, sessions, errors)
+
+
+JOBS: list[str] = list(_build_jobs(None, dt.date(1970, 1, 1), None))  # type: ignore[arg-type]
+
+_COMPLETION_EXCLUDED: set[str] = {
+    "cowork_users",
+    "cowork_models",
+    "cowork_tools",
+    "cowork_hooks",
+    "cowork_plugins",
+    "cowork_mcp",
+    "cowork_mcp_tools",
+    "tools",
+    "user_tools",
+    "user_commands",
+    "cowork_user_tools",
+    "cowork_user_hooks",
+    "cowork_user_mcp",
+    "model_consistency",
+    "mcp_users",
+    "org_usage",
+    "org_switches",
+    "pull_requests",
+    "session_breakdown",
+    "subagents",
+}
+assert _COMPLETION_EXCLUDED <= set(JOBS), (  # noqa: S101 — structural drift guard
+    f"_COMPLETION_EXCLUDED names unknown jobs: {_COMPLETION_EXCLUDED - set(JOBS)}"
+)
+_COMPLETION_JOBS = [j for j in JOBS if j not in _COMPLETION_EXCLUDED]
+
+
+def rollup_date(
+    db: Session, client: QueryClient, day: dt.date, only: list[str] | None = None
+) -> dict[str, int]:
+    """Roll up one day.
+
+    `only` narrows execution to the named jobs, so repairing a partial failure
+    costs a proportional number of Coralogix queries instead of the full ~35
+    the table issues. None (the default) runs every job.
+    """
+    counts: dict[str, int] = {}
+    jobs = _build_jobs(db, day, client)
+    assert set(jobs) == set(JOBS), (  # noqa: S101 — structural drift guard, cheap & intentional
+        f"job table ({set(jobs)}) changed shape vs JOBS ({set(JOBS)}) between calls"
+    )
+    if only is not None:
+        jobs = {name: fn for name, fn in jobs.items() if name in set(only)}
+    for job, fn in jobs.items():
+        try:
+            n = fn()
+            _record_run(db, day, job, "completed", n)
+            counts[job] = n
+            db.commit()
+        except Exception as exc:  # noqa: BLE001 — one job must not kill the night
+            db.rollback()
+            log.exception("rollup job %s failed for %s", job, day)
+            _record_run(db, day, job, "failed", 0, str(exc))
+            db.commit()
+    return counts
+
+
+def completed_days(db: Session) -> set[dt.date]:
+    """Days for which every job in _COMPLETION_JOBS has a `completed` rollup_runs record.
+
+    Uses _COMPLETION_JOBS (JOBS minus _COMPLETION_EXCLUDED) rather than JOBS
+    itself -- see the comment on _COMPLETION_JOBS for why.
+    """
+    rows = db.execute(select(RollupRun.run_date, RollupRun.job, RollupRun.status)).all()
+    by_day: dict[dt.date, set[str]] = {}
+    for run_date, job, status in rows:
+        if status == "completed":
+            by_day.setdefault(run_date, set()).add(job)
+    return {d for d, jobs in by_day.items() if jobs >= set(_COMPLETION_JOBS)}
+
+
+BREAKDOWN_JOB = "session_breakdown"
+
+
+def _breakdown_days_to_retry(db: Session, days: int) -> set[dt.date]:
+    """Days in the last `days` whose session_breakdown run is `failed` or missing."""
+    today = dt.date.today()
+    window = [today - dt.timedelta(days=o) for o in range(days, 0, -1)]
+    completed = set(
+        db.execute(
+            select(RollupRun.run_date).where(
+                RollupRun.job == BREAKDOWN_JOB,
+                RollupRun.status == "completed",
+                RollupRun.run_date.in_(window),
+            )
+        ).scalars()
+    )
+    return set(window) - completed
+
+
+def backfill(
+    db: Session,
+    client: QueryClient,
+    days: int,
+    inter_day_delay_seconds: float | None = None,
+    force: bool = False,
+    only: list[str] | None = None,
+) -> list[dt.date]:
+    """Roll up the last `days` days, skipping ones already fully completed.
+
+    Paces itself between consecutive days it actually rolls up: each day
+    issues ~33 DataPrime queries (18 jobs, but several jobs issue more than
+    one query each -- see _build_jobs), and running a multi-day backfill
+    back-to-back reliably trips Coralogix's rate limit even with per-query
+    retry, just slowing the whole backfill down to backoff speed instead.
+    `None` (the default) reads the delay from Settings so ops can tune it
+    without a code change; pass 0 (as tests do) to disable pacing entirely.
+
+    The delay only ever runs *between* two days this call actually rolled up
+    -- never before the first, never after the last, and never for a day that
+    was skipped because it was already completed -- so a fully-completed
+    backfill (the common re-run case) issues zero sleeps.
+
+    `force=True` ignores the completed-day skip entirely (every day in range
+    is re-rolled), which is how an operator re-populates cowork_* history for
+    a day _COMPLETION_JOBS already considers complete -- see the comment on
+    _COMPLETION_JOBS. Off by default so the nightly CronJob's normal skip
+    behavior is unchanged.
+
+    Returns the list of days this call actually rolled up (in chronological
+    order), so callers can scope a post-hoc failure check to exactly the days
+    this run touched, rather than the whole `days`-sized range -- a day that
+    was skipped may have stale `failed` rollup_runs rows from a previous run
+    that this call never revisited.
+
+    `only` is passed straight through to each `rollup_date` call, narrowing
+    every day in range to the named jobs. None (the default) runs every job.
+    """
+    delay = get_settings().rollup_backfill_delay_seconds if inter_day_delay_seconds is None \
+        else inter_day_delay_seconds
+    done = set() if force else completed_days(db)
+    retry_breakdown = (
+        _breakdown_days_to_retry(db, days) if not force and only is None else set()
+    )
+    today = dt.date.today()
+    rolled_up: list[dt.date] = []
+    queried = False
+    for offset in range(days, 0, -1):
+        day = today - dt.timedelta(days=offset)
+        if day in done and day not in retry_breakdown:
+            continue
+        if queried and delay:
+            _sleep(delay)
+        queried = True
+        if day in done:
+            log.info("retrying session_breakdown for %s", day)
+            rollup_date(db, client, day, only=[BREAKDOWN_JOB])
+            continue
+        log.info("rolling up %s", day)
+        rollup_date(db, client, day, only=only)
+        rolled_up.append(day)
+    return rolled_up
+
+
+def failed_jobs_on_days(db: Session, days: list[dt.date]) -> dict[dt.date, list[str]]:
+    """Jobs recorded as `failed` (any job, cowork included) for the given days.
+
+    Deliberately NOT filtered through _COMPLETION_JOBS: that set exists to
+    decide which days backfill *skips* re-rolling, not to decide which
+    failures are worth reporting. A day whose CLI jobs all completed but
+    whose cowork jobs failed is a legitimate operational failure -- it must
+    surface in the CLI's exit code even though completed_days() (correctly)
+    still treats the day as done for skip purposes.
+    """
+    if not days:
+        return {}
+    rows = db.execute(
+        select(RollupRun.run_date, RollupRun.job).where(
+            RollupRun.run_date.in_(days), RollupRun.status == "failed"
+        )
+    ).all()
+    out: dict[dt.date, list[str]] = {}
+    for run_date, job in rows:
+        out.setdefault(run_date, []).append(job)
+    return out

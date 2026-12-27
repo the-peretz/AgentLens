@@ -1,17 +1,17 @@
-FROM node:24-alpine AS ui
-WORKDIR /ui
+FROM node:24-slim AS ui
+WORKDIR /src
 COPY frontend/package*.json ./
 RUN npm ci --no-audit --no-fund
-COPY frontend/index.html ./
-COPY frontend/src ./src
+COPY frontend/ ./
 RUN npm run build
 
 FROM python:3.12-slim
-WORKDIR /app
-COPY backend/requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
-COPY backend/*.py ./
-COPY --from=ui /ui/dist ./dist
+COPY --from=ghcr.io/astral-sh/uv:0.13.6 /uv /usr/local/bin/uv
+WORKDIR /app/backend
+COPY backend/pyproject.toml backend/uv.lock ./
+RUN uv sync --frozen --no-dev
+COPY backend/ ./
+COPY --from=ui /src/dist /app/frontend/dist
+ENV PATH="/app/backend/.venv/bin:${PATH}" PYTHONUNBUFFERED=1 PYTHONDONTWRITEBYTECODE=1
 USER 10001
-EXPOSE 3000
-CMD ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "3000"]
+CMD ["sh", "-ec", "alembic upgrade head && exec uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-proxy-headers --no-access-log"]

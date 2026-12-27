@@ -6,3 +6,10 @@ __pycache__/
 .ruff_cache/
 node_modules/
 dist/
+.worktrees/
+.env.*
+!.env.example
+*.tsbuildinfo
+team.env
+*.pem
+tools/claude-sync-extension/dist/

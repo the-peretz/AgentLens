@@ -1,0 +1,91 @@
+/*
+ * Design tokens — extracted verbatim from design/claude-design/DESIGN-NOTES.md §1
+ * (cross-checked against design/claude-design/Overview.dc.html's embedded <style> block).
+ * Dark is the default (:root), light is an override via [data-theme="light"] on <html>.
+ * Never hard-code these hex values anywhere else — consume via Tailwind semantic classes.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* Backgrounds */
+  --bg: #0b0d12;
+  --panel: #12151d;
+  --panel2: #181c27;
+
+  /* Borders */
+  --hair: #222839;
+  --hair2: #2e3549;
+
+  /* Text */
+  --text: #e6e9f0;
+  --mut: #8b93a7;
+  /* Lightened from the mockups' #5f6780 (3.25:1 on --panel) to clear WCAG AA.
+     --faint carries the 10.5px uppercase table column headers, which is
+     meaningful text, not decoration. Hue/saturation preserved; still reads
+     fainter than --mut (4.83:1 vs 5.93:1 on --panel).
+     Measured: panel 4.83, panel2 4.51, bg 5.15. */
+  --faint: #7a839d;
+
+  /* Accent */
+  --accent: #4cc3dd;
+  --accent-bg: rgba(76, 195, 221, 0.12);
+  --accent-foreground: #071216;
+
+  /* Semantic status */
+  --green: #46c07f;
+  --green-bg: rgba(70, 192, 127, 0.12);
+  --red: #e5605a;
+  --red-bg: rgba(229, 96, 90, 0.12);
+  --amber: #d9a83c;
+  --amber-bg: rgba(217, 168, 60, 0.14);
+
+  /* Categorical chart palette (6 colorblind-safe hues; c1 doubles as accent) */
+  --c1: #4cc3dd;
+  --c2: #8b8ef6;
+  --c3: #e8a15c;
+  --c4: #56b98a;
+  --c5: #d97fb0;
+  --c6: #b9c25c;
+
+  /* Radii */
+  --radius-card: 10px;
+  --radius-modal: 14px;
+}
+
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  --bg: #f5f6f8;
+  --panel: #ffffff;
+  --panel2: #eef0f4;
+
+  --hair: #e3e6ec;
+  --hair2: #d2d7e0;
+
+  --text: #181c26;
+  --mut: #5c6474;
+  /* Darkened from the mockups' #98a0b0 (2.43:1 on --bg) to clear WCAG AA —
+     see the dark-theme note above. Hue/saturation preserved; still reads
+     fainter than --mut (5.20:1 vs 5.95:1 on --panel).
+     Measured: panel 5.20, panel2 4.56, bg 4.81. */
+  --faint: #636d82;
+
+  --accent: #0e7f9e;
+  --accent-bg: rgba(14, 127, 158, 0.1);
+  --accent-foreground: #ffffff;
+
+  --green: #178044;
+  --green-bg: rgba(23, 128, 68, 0.1);
+  --red: #c93a33;
+  --red-bg: rgba(201, 58, 51, 0.09);
+  --amber: #95690a;
+  --amber-bg: rgba(149, 105, 10, 0.13);
+
+  --c1: #0e86ab;
+  --c2: #6568dd;
+  --c3: #c1751f;
+  --c4: #25945f;
+  --c5: #bb5590;
+  --c6: #84902e;
+}
