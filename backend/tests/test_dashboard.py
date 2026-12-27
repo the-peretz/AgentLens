@@ -277,3 +277,40 @@ def test_collector_setup_viewer_failure(page):
         timeout=10000
     )
     expect_setup_blocked(page)
+
+
+def test_collector_setup_malformed_status(page):
+    responses = iter([{}, {"paired": "false"}, {"paired": True}, {"paired": None}])
+    page.route("**/api/me", team_viewer)
+    page.route("**/api/collector", lambda route: route.fulfill(json=next(responses)))
+    open_setup(page, "https://localhost", wait_for_action="Retry")
+    page.get_by_role("checkbox", name="Codex").check()
+    expect_setup_blocked(page)
+    retry = page.get_by_role("button", name="Retry")
+    retry.click()
+    expect(page.get_by_role("alert")).to_be_visible()
+    expect_setup_blocked(page)
+    retry.click()
+    expect(page.get_by_role("button", name="Copy configure")).to_be_visible()
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Revoke and delete").click()
+    expect(page.get_by_role("alert")).to_be_visible()
+    expect_setup_blocked(page)
+
+
+def test_collector_setup_ignores_tokens_outside_pairing(page):
+    page.route("**/api/me", team_viewer)
+    page.route(
+        "**/api/collector",
+        lambda route: route.fulfill(
+            json={"paired": route.request.method == "GET", "token": "unexpected-token"}
+        ),
+    )
+    page.goto("https://localhost/personal")
+    expect(page.get_by_role("button", name="Load latest report")).to_be_visible()
+    token = page.get_by_label(re.compile("private token"))
+    expect(token).to_have_count(0)
+    page.once("dialog", lambda dialog: dialog.accept())
+    page.get_by_role("button", name="Revoke and delete").click()
+    expect(page.get_by_role("button", name="Pair device")).to_be_visible()
+    expect(token).to_have_count(0)

@@ -3,8 +3,13 @@ import { useMe } from "../api/hooks";
 import { CollectorSetup } from "./CollectorSetup";
 import { Card } from "./ui/Card";
 
-type Device = { paired: boolean; updated_at?: string; expires_at?: string; report?: unknown; token?: string };
+type Device = { paired: boolean; updated_at?: string; expires_at?: string; token?: string };
 const endpoint = "/api/collector";
+
+function deviceStatus(data: Partial<Device> | null): Device {
+  if (typeof data?.paired !== "boolean") throw new Error("Invalid device status");
+  return { paired: data.paired, updated_at: data.updated_at, expires_at: data.expires_at };
+}
 
 type PanelProps = { show: (report?: unknown) => void };
 
@@ -32,7 +37,7 @@ function DevicePanel({ show, team, accountIssue }: PanelProps & { team: boolean;
         if (!response.ok) throw new Error();
         return response.json();
       })
-      .then(data => { if (!controller.signal.aborted) setDevice(data); })
+      .then(data => { if (!controller.signal.aborted) setDevice(deviceStatus(data)); })
       .catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
   }, [team]);
@@ -47,8 +52,13 @@ function DevicePanel({ show, team, accountIssue }: PanelProps & { team: boolean;
       });
       if (!response.ok) throw new Error();
       const data = await response.json();
-      if (method === "DELETE" || data.report) show(data.report);
-      setDevice(method === "POST" ? { ...data, paired: true } : data);
+      if (method === "POST") {
+        setDevice({ paired: true, token: data.token, expires_at: data.expires_at });
+      } else {
+        const status = deviceStatus(data);
+        if (method === "DELETE" || data.report) show(data.report);
+        setDevice(status);
+      }
     } catch {
       setError(true);
     } finally {
