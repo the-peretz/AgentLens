@@ -91,7 +91,7 @@ function TeamSetup() {
       AUTH_PROVIDER: provider, PUBLIC_BASE_URL: origin, GITHUB_ORG: value("org"),
       OIDC_CLIENT_ID: value("client"), OIDC_CLIENT_SECRET: secret, OIDC_ISSUER_URL: issuer,
       OIDC_EMAIL_DOMAIN: domain, ADMIN_EMAILS: admin, SECURITY_INTERNAL_DOMAINS: domain,
-      COOKIE_SECRET: cookie,
+      RETENTION_DAYS: value("retention"), COOKIE_SECRET: cookie,
     };
     if (Object.values(settings).some(v => /[\s'\\$]/.test(v))) {
       return setMessage("These values require manual team.env setup. Check for spaces, quotes, backslashes or dollar signs.");
@@ -129,6 +129,10 @@ function TeamSetup() {
       {provider === "oidc" && <label className="sm:col-span-2">Issuer URL<input className={field} name="issuer" type="url" required /></label>}
       <label>{providers[provider]} client ID<input className={field} name="client" required /></label>
       <label>Client secret<input className={field} name="secret" required type="password" autoComplete="new-password" /></label>
+      <label className="sm:col-span-2">Server history retention in days
+        <input className={field} type="number" min={0} max={3650} required defaultValue={0} name="retention" />
+        <span className="text-xs text-muted">0 keeps history. Values from 1 to 3650 permanently delete older usage and uploaded history on startup and daily at midnight UTC. Today counts as one day.</span>
+      </label>
       <div className="sm:col-span-2"><button className={button}>Download private team.env</button></div>
       {message && <p role="status" className="sm:col-span-2">{message}</p>}
     </form>

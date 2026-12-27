@@ -1,0 +1,4 @@
+services:
+  api:
+    image: ghcr.io/the-peretz/agentlens:v0.1.0
+    platform: linux/amd64

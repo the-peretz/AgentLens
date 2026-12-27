@@ -111,6 +111,16 @@ def main(argv: list[str] | None = None) -> int:
             parser.error(f"unknown job name(s): {', '.join(unknown)}")
 
     settings = get_settings()
+    if settings.retention_days:
+        from app.retention import cutoff
+
+        if args.date and args.date < cutoff(settings.retention_days):
+            parser.error("Requested date is outside RETENTION_DAYS")
+        if args.backfill:
+            args.backfill = min(args.backfill, settings.retention_days - 1)
+            if args.backfill == 0:
+                log.info("No completed days in the retention window")
+                return 0
     if not settings.coralogix_api_key.strip():
         parser.error("Configure CORALOGIX_API_KEY before running rollups")
     client = DataPrimeClient(api_key=settings.coralogix_api_key, url=settings.coralogix_query_url)

@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
-      contents: read
+      contents: write
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,3 +53,13 @@ jobs:
           trap 'docker logout ghcr.io' EXIT
           docker push "$IMAGE:sha-$GITHUB_SHA"
           docker push "$IMAGE:$VERSION"
+      - name: Attach the Linux amd64 image and checksum to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event.release.tag_name }}
+        run: |
+          set -eo pipefail
+          archive="agentlens-$VERSION-linux-amd64.tar.gz"
+          docker save "$IMAGE:$VERSION" | gzip -1 > "$archive"
+          sha256sum "$archive" > "$archive.sha256"
+          gh release upload "$VERSION" "$archive" "$archive.sha256" --clobber

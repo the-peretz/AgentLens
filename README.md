@@ -42,6 +42,23 @@ Open [localhost:3000](http://localhost:3000) when the API is ready. The first la
 
 The demo binds to loopback and shows both administrator and security views. It is read-only, uses simulated live activity and has no sign-in. Keep it local. Use `docker compose logs api` for startup details and `docker compose down` to stop it. To regenerate sample dates, `docker compose down -v` deletes the demo database and credentials before the next startup.
 
+### Run the published container
+
+From the [v0.1.0 release](https://github.com/the-peretz/AgentLens/releases/tag/v0.1.0) source directory, use the Linux amd64 image to skip building the API and frontend.
+
+```sh
+docker pull ghcr.io/the-peretz/agentlens:v0.1.0
+docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build
+```
+
+If registry access is restricted, download the release image archive and matching checksum into the same directory. Run these commands instead.
+
+```sh
+shasum -a 256 -c agentlens-v0.1.0-linux-amd64.tar.gz.sha256
+docker load -i agentlens-v0.1.0-linux-amd64.tar.gz
+docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pull missing
+```
+
 ## What you can explore
 
 | Area | Views and actions |
@@ -82,6 +99,8 @@ In your own local demo, open **Activity → Connections** to enter your GitHub A
 Follow the [deployment guide](docs/self-hosting.md) to configure the separate [team stack](compose.team.yml). It uses your identity provider and your own telemetry source. Review the access rules and validate integrations in your environment before onboarding users. The demo needs no provider accounts.
 
 The [three-provider example](examples/multiprovider/) remains available separately. Its Codex and Cursor sessions are synthetic. Fleet analytics in the full application uses the Claude telemetry schema.
+
+Set [server-side retention](docs/self-hosting.md#server-side-retention) in Connections or through `RETENTION_DAYS`. Automatic deletion is off by default.
 
 ## Deployment and community
 

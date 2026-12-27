@@ -8,6 +8,7 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
+    retention_days: int = Field(default=0, ge=0, le=3650)
     agentlens_demo: bool = False
     database_url: str = ""
     database_password_file: str = ""

@@ -380,7 +380,7 @@ class ExtraUsageUpload(Base):
     overage), for one team plan and EITHER one window (30/60/90 days) OR one
     calendar month -- exactly one of `window_days` / `month` is set.
 
-    Snapshot-history like MemberSnapshot: uploads are never deleted; readers
+    Snapshot-history like MemberSnapshot: uploads persist until retention cleanup. Readers
     resolve the latest upload per (org_name, window_days) by max(id) —
     autoincrement id, not uploaded_at, because two uploads can share a
     timestamp (tests reuse one fixed datetime; the API stamps one utcnow()

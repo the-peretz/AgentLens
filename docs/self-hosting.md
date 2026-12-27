@@ -26,6 +26,20 @@ Clear the issuer for Google and GitHub. Separate from team login, **Connections*
 
 [Schedule the collector](../collector/README.md#automatic-background-collection) and pair under **Personal usage**. The proxy passes only POST requests on `/api/collector/snapshot` to the device handler without a browser session. Preserve Authorization and exclude credentials and request bodies from ingress logs. One hashed device credential per user permits replacing that user's daily snapshot for 90 days. Expired devices are rejected and removed on the next collector status read. Revoke to delete immediately. Database backups may retain older snapshots. These personal reports remain separate from fleet analytics.
 
+## Server-side retention
+
+Set `RETENTION_DAYS` in `team.env` or in the Helm application Secret. New installations can also set it in **Connections → Team sign-in** before downloading the file. The default `0` disables history cleanup. Choose 1–3650 UTC calendar days including today. For example, `30` retains today and the previous 29 days.
+
+**Back up PostgreSQL before reducing the window.** Apply the configuration to the API and rollup jobs. The team API permanently deletes older data on startup and at midnight UTC. Failure rolls back the cleanup and triggers another attempt in one hour. Increasing the window cannot recover deleted data.
+
+- Daily aggregates, dated session activity, model usage, organization switches and rollup logs use the event date. Session summaries use end time or start time when available. Pull requests use creation time.
+- Membership and spending uploads use upload time. Budget snapshots use capture time. Personal reports are trimmed by UTC date during upload, read and cleanup. Device expiry still applies independently.
+- Historical backfills are capped to the window. Current directory records, SCIM accounts, settings, authentication records and undated session summaries are outside this policy. Configure upstream telemetry, live queries, backups, logs and local reports separately. The demo ignores this setting.
+
+## Prebuilt team image
+
+Load or pull the [release image](../README.md#run-the-published-container), then run `docker compose --env-file team.env -f compose.team.yml -f compose.image.yml up -d --no-build` from the matching source release. Keep the same file arguments for later Compose commands.
+
 ### Roles and security
 
 Browser users can see fleet analytics. A group filter changes the displayed scope and does not restrict authorization. Give access only to people permitted to view the underlying activity.

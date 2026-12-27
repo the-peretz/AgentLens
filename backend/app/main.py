@@ -126,15 +126,18 @@ def create_app(
             demo_database = conn.scalar(text("SELECT to_regclass('agentlens_demo_marker') IS NOT NULL"))
             if demo_database != settings.agentlens_demo:
                 raise RuntimeError("Use separate databases for team and demo mode")
-        if mcp is None:
-            yield
-            return
-        async with mcp.session_manager.run():
-            try:
+        from app.retention import retention
+
+        async with retention(settings):
+            if mcp is None:
                 yield
-            finally:
-                if mcp_upstream is not None:
-                    await mcp_upstream.aclose()
+                return
+            async with mcp.session_manager.run():
+                try:
+                    yield
+                finally:
+                    if mcp_upstream is not None:
+                        await mcp_upstream.aclose()
 
     app = FastAPI(title="AgentLens", lifespan=lifespan)
     app.state.mcp_upstream = mcp_upstream

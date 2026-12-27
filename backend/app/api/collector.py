@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.api.deps import get_db
 from app.config import get_settings
 from app.models import CollectorDevice as Device
+from app.retention import trim
 from app.viewer import Viewer, get_viewer
 
 router = APIRouter(prefix="/api/collector")
@@ -75,7 +76,7 @@ def read(email: Owner, db: Db):
     device = db.get(Device, email)
     if not device:
         return {"paired": False}
-    return {"paired": True, "report": device.report, "updated_at": device.updated_at,
+    return {"paired": True, "report": trim(device.report, get_settings().retention_days), "updated_at": device.updated_at,
             "expires_at": device.expires_at}
 
 
@@ -105,9 +106,10 @@ async def payload(request: Request) -> Snapshot:
 @router.post("/snapshot")
 def upload(db: Db, key: str = Depends(authenticate), report: Snapshot = Depends(payload)):
     # Check again on write so a concurrent revoke or rotation wins.
+    snapshot = trim(report.model_dump(mode="json"), get_settings().retention_days)
     stmt = update(Device).where(
         Device.token_hash == key, Device.expires_at > func.now()
-    ).values(updated_at=func.now(), report=report.model_dump(mode="json"))
+    ).values(updated_at=func.now() if snapshot else None, report=snapshot)
     if not db.execute(stmt.returning(Device.owner)).scalar_one_or_none():
         raise HTTPException(401, "Device revoked")
     db.commit()
