@@ -56,6 +56,7 @@ function SearchableList({ data }: { data: PullRequestsResponse }) {
       </div>
       {matches.length ? (
         <ClaudePrsCard
+          key={term}
           rows={matches}
           trackingSince={data.tracking_since}
           showAuthor

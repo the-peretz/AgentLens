@@ -77,6 +77,10 @@ with sync_playwright() as pw:
 
         visit("Pull Requests")
         search = workspace.get_by_role("searchbox", name="Search pull requests")
+        workspace.get_by_role("button", name="Next →").click()
+        expect(workspace).to_contain_text("Showing 26–")
+        search.fill("example/")
+        expect(workspace).to_contain_text("Showing 1–25")
         search.fill("no-such-pull-request")
         expect(workspace).to_contain_text("No matching pull requests.")
         workspace.get_by_role("button", name="Clear search").click()
