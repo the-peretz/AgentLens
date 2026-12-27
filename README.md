@@ -15,18 +15,29 @@
   <a href="LICENSE">Apache 2.0</a>
 </p>
 
-[![AgentLens dashboard showing daily sessions, usage by provider and session history. Four of six sessions report a total of 600 input tokens.](docs/images/dashboard.png)](docs/images/dashboard.png)
+[![AgentLens overview with a cost trend, MCP errors, model and skill rankings, and six sample sessions.](docs/images/dashboard.png)](docs/images/dashboard.png)
 
 ## Explore the dashboard
 
-- **Compare usage.** Switch between provider and model to see session counts and known input tokens.
+The demo covers January 1–7, 2026 UTC. Date presets end on January 7. The six sample sessions come from the local database. The interface adds fictional users, repositories, skill runs, costs and MCP calls to illustrate the dashboard.
+
+- **Compare usage.** Open Usage and switch between provider and model to see session counts and known input tokens.
 - **Check coverage.** The two sample Cursor sessions have no token counts. AgentLens marks them as unavailable and shows how many sessions contribute to the total.
 - **Inspect a session.** Filter to January 5, 2026 UTC and select `codex-1` to see its model, start time and input tokens.
 
 <details>
+<summary>See MCP Health</summary>
+
+[![MCP Health with simulated calls, failures and success rates for four example servers](docs/images/mcp.png)](docs/images/mcp.png)
+
+This view illustrates server activity with sample data. AgentLens does not yet connect to live MCP servers or expose an MCP endpoint.
+
+</details>
+
+<details>
 <summary>See the dashboard on mobile</summary>
 <p align="center">
-  <img src="docs/images/mobile.png" width="320" alt="Mobile layout with filters, daily activity, provider totals and session history stacked vertically">
+  <img src="docs/images/mobile.png" width="320" alt="Mobile layout with filters, costs, MCP errors and session history stacked vertically">
 </p>
 </details>
 
