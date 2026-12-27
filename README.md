@@ -44,18 +44,19 @@ The demo binds to loopback and shows both administrator and security views. It i
 
 ### Run the published container
 
-From the [v0.1.0 release](https://github.com/the-peretz/AgentLens/releases/tag/v0.1.0) source directory, use the Linux amd64 image to skip building the API and frontend.
+Run these commands from the repository root with the [current Compose override](compose.image.yml). Docker selects Linux ARM64 on Apple Silicon and Linux amd64 on Intel and AMD systems. If you downloaded the original v0.1.0 source archive, replace its amd64-only override with the [release attachment](https://github.com/the-peretz/AgentLens/releases/download/v0.1.0/compose.image.yml).
 
 ```sh
 docker pull ghcr.io/the-peretz/agentlens:v0.1.0
 docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build
 ```
 
-If registry access is restricted, download the release image archive and matching checksum into the same directory. Run these commands instead.
+For offline image loading, download the archive and matching checksum from the [release assets](https://github.com/the-peretz/AgentLens/releases/tag/v0.1.0). Use `arm64` for Apple Silicon or `amd64` for Intel and AMD. Compose still needs the PostgreSQL and Python images.
 
 ```sh
-shasum -a 256 -c agentlens-v0.1.0-linux-amd64.tar.gz.sha256
-docker load -i agentlens-v0.1.0-linux-amd64.tar.gz
+arch=arm64
+archive="agentlens-v0.1.0-linux-$arch.tar.gz"
+shasum -a 256 -c "$archive.sha256" && docker load -i "$archive"
 docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pull missing
 ```
 
@@ -73,6 +74,14 @@ docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pul
 | Integrations | Google, GitHub App or OIDC sign-in, SCIM users and groups, Coralogix queries, Slack notifications and browser-assisted imports |
 
 ## Screenshots
+
+### Connections
+
+Choose a sign-in provider, register the callback URL and set a retention window in **Activity → Connections**. Both examples use fictional accounts.
+
+| GitHub App · Dark mode | Google · Light mode |
+| --- | --- |
+| [![GitHub organization and OAuth client setup](docs/images/connections-github.png)](docs/images/connections-github.png) | [![Google OAuth client and retention settings](docs/images/connections-google.png)](docs/images/connections-google.png) |
 
 <details>
 <summary>Security posture and identity</summary>
@@ -105,7 +114,7 @@ Set [server-side retention](docs/self-hosting.md#server-side-retention) in Conne
 ## Deployment and community
 
 - [Kubernetes team chart](deploy/helm/agentlens/) for an existing PostgreSQL database and sign-in provider.
-- [Container workflow](.github/workflows/container.yml) builds pull request changes and publishes Linux amd64 images to GHCR when a maintainer publishes a versioned GitHub release. Manual runs only build the image.
+- [Container workflow](.github/workflows/container.yml) builds pull request changes and publishes native Linux amd64 and ARM64 images to GHCR on a versioned GitHub release. Each release includes per-platform archives and checksums. A manual run without a tag builds only. To complete a partial release, run the workflow from main with its published `release_tag`.
 - [Contribution guide](CONTRIBUTING.md) and [private security reporting](SECURITY.md).
 
 ## License

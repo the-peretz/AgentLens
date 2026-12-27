@@ -38,7 +38,7 @@ Set `RETENTION_DAYS` in `team.env` or in the Helm application Secret. New instal
 
 ## Prebuilt team image
 
-Load or pull the [release image](../README.md#run-the-published-container), then run `docker compose --env-file team.env -f compose.team.yml -f compose.image.yml up -d --no-build` from the matching source release. Keep the same file arguments for later Compose commands.
+Load or pull the [release image](../README.md#run-the-published-container), then run `docker compose --env-file team.env -f compose.team.yml -f compose.image.yml up -d --no-build` from the matching source release. Use the [current override](../compose.image.yml) to let Docker select the native CPU architecture. Keep the same file arguments for later Compose commands.
 
 ### Roles and security
 
