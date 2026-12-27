@@ -1,6 +1,6 @@
 """Only the local OAuth2 Proxy can identify users in team mode."""
 
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 
 
@@ -45,4 +45,16 @@ class IdentityBoundary:
                  if k.lower() not in {b"x-forwarded-email", b"x-auth-request-email"}]
         if identity:
             clean.append((b"x-forwarded-email", identity.encode("latin-1")))
-        await self.app(dict(scope, headers=clean), receive, send)
+
+        async def protect_response(message):
+            if message["type"] == "http.response.start":
+                outgoing = MutableHeaders(scope=message)
+                outgoing["X-Content-Type-Options"] = "nosniff"
+                outgoing["X-Frame-Options"] = "DENY"
+                outgoing["Referrer-Policy"] = "no-referrer"
+                outgoing["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+                if not path.startswith("/assets/"):
+                    outgoing["Cache-Control"] = "no-store"
+            await send(message)
+
+        await self.app(dict(scope, headers=clean), receive, protect_response)

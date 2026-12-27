@@ -1,8 +1,9 @@
+import re
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pydantic import Field, model_validator
-
 from pydantic_settings import BaseSettings
 
 
@@ -60,6 +61,8 @@ class Settings(BaseSettings):
         supplied = [t for t in credentials if t]
         if len(set(supplied)) != len(supplied) or any(t.strip() != t for t in supplied):
             raise ValueError("SCIM, MCP and ingest tokens must be distinct without whitespace")
+        if any(t == "REPLACE_ME" for t in supplied):
+            raise ValueError("Do not use placeholder credentials")
         if self.agentlens_demo:
             if supplied or self.coralogix_api_key or self.scim_enabled or self.mcp_enabled:
                 raise ValueError("Configure integrations in team mode only")
@@ -69,15 +72,20 @@ class Settings(BaseSettings):
         elif self.dev_viewer_email:
             raise ValueError("DEV_VIEWER_EMAIL is not available in team mode")
         if not self.agentlens_demo:
-            if not self.oidc_issuer_url.startswith("https://") or not self.oidc_email_domain:
-                raise ValueError("Team mode needs an HTTPS issuer and email domain")
-            if not self.public_base_url.startswith("https://") or self.public_base_url.endswith("/"):
-                raise ValueError("PUBLIC_BASE_URL must be an HTTPS origin with no trailing slash")
+            for name in ("oidc_issuer_url", "public_base_url", "coralogix_query_url"):
+                value = getattr(self, name)
+                parsed = urlsplit(value)
+                if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None
+                        or parsed.query or parsed.fragment or any(c.isspace() for c in value)
+                        or (name == "public_base_url" and parsed.path)):
+                    raise ValueError(f"Invalid HTTPS setting for {name}")
+            if not re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", self.oidc_email_domain):
+                raise ValueError("Supply a single OIDC email domain")
         if self.mcp_oauth_enabled and not self.mcp_enabled:
             raise ValueError("MCP OAuth requires MCP_ENABLED")
         return self
 
-    model_config = {"env_file": ".env", "extra": "ignore"}
+    model_config = {"env_file": ".env", "extra": "ignore", "hide_input_in_errors": True}
 
 
 @lru_cache

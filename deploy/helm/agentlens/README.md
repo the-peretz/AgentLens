@@ -1,0 +1,23 @@
+# Kubernetes team deployment
+
+This chart installs one web pod with the AgentLens API and OAuth2 Proxy sharing loopback. Only the proxy is exposed through a ClusterIP service on port 4180. The chart uses a Recreate rollout to serialize migrations, which causes downtime on upgrades. It does not create a database, TLS endpoint or public ingress.
+
+1. Supply a built Linux image from your own registry or an accessible AgentLens release. Pin a version or digest. For private images configure `imagePullSecrets` as a list of objects with a `name` field.
+2. Provision a dedicated external PostgreSQL database. Back it up before upgrades. Store the SQLAlchemy URL in `DATABASE_URL` using the `postgresql+psycopg://` scheme. URL-encode credentials, require transport encryption and supply your CA configuration.
+3. Using your secret manager, provision a Secret named `agentlens-app` with `DATABASE_URL`, `PUBLIC_BASE_URL`, `OIDC_ISSUER_URL`, `OIDC_EMAIL_DOMAIN`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and selected [team settings](../../../docs/self-hosting.md). Put `COOKIE_SECRET` in a separate `agentlens-cookie` Secret. Never commit Secret manifests. The chart forces team mode.
+4. Configure your ingress to enforce TLS, remove untrusted identity headers, preserve the host and forward to the release service on port 4180. Limit ingress sources with your cluster policy. Configure the browser callback and optional MCP callback using the external origin.
+
+Render without contacting Kubernetes from the repository root.
+
+```sh
+helm template agentlens deploy/helm/agentlens --set image=example.invalid/agentlens:preview
+```
+
+After review, replace the image with a real reference and select the intended namespace.
+
+```sh
+helm upgrade --install agentlens deploy/helm/agentlens \
+  --namespace agentlens --set-string image="$AGENTLENS_IMAGE" --wait --timeout 5m
+```
+
+Enable `rollup.enabled=true` only after migrations finish and Coralogix is configured. The CronJob requires a cluster supporting the timeZone field. Its default schedule runs at 03:00 UTC with a three-day backfill. Avoid duplicate host cron jobs. Restart the deployment after rotating environment-backed secrets.

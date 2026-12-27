@@ -13,3 +13,9 @@ dist/
 team.env
 *.pem
 tools/claude-sync-extension/dist/
+# Personal telemetry and local release artifacts
+*.jsonl
+*.csv
+agentlens-report*.html
+agentlens-report*.json
+*.tgz

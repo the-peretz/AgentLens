@@ -1,0 +1,5 @@
+apiVersion: v2
+name: agentlens
+description: AgentLens team dashboard with an OIDC proxy and external PostgreSQL
+type: application
+version: 0.1.0

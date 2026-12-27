@@ -18,6 +18,14 @@
 
 [![AgentLens overview showing synthetic usage, costs, API errors, model rankings and skills](docs/images/overview.png)](docs/images/overview.png)
 
+## Personal usage without Docker
+
+Use the [offline importer](collector/) to summarize selected Claude Code or Codex JSONL sessions and Cursor usage CSV files. Generate a private HTML report with Python 3.11 or newer, or open its JSON output under **Activity → Personal usage** in an existing dashboard.
+
+```sh
+python3 collector/agentlens.py --claude /path/to/session.jsonl --out agentlens-report.html
+```
+
 ## Try the demo
 
 Install Docker with Compose 2.20 or later. Run these commands from a terminal.
@@ -70,6 +78,12 @@ The demo binds to loopback and shows both administrator and security views. It i
 Follow the [deployment guide](docs/self-hosting.md) to configure the separate [team stack](compose.team.yml). It uses your identity provider and your own telemetry source. Review the access rules and validate integrations in your environment before onboarding users. The demo needs no provider accounts.
 
 The [three-provider example](examples/multiprovider/) remains available separately. Its Codex and Cursor sessions are synthetic. Live collection in the full application uses the Claude telemetry schema.
+
+## Deployment and community
+
+- [Kubernetes team chart](deploy/helm/agentlens/) for an existing PostgreSQL database and OIDC provider.
+- [Container workflow](.github/workflows/container.yml) builds pull request changes and publishes Linux amd64 images to GHCR when a maintainer publishes a versioned GitHub release. Manual runs only build the image.
+- [Contribution guide](CONTRIBUTING.md) and [private security reporting](SECURITY.md).
 
 ## License
 

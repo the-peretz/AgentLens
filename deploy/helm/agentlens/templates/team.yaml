@@ -1,0 +1,92 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "agentlens.labels" . | nindent 6 }}
+      component: web
+  template:
+    metadata:
+      labels:
+        {{- include "agentlens.labels" . | nindent 8 }}
+        component: web
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      imagePullSecrets: {{ .Values.imagePullSecrets | toJson }}
+      containers:
+        - name: api
+          {{- include "agentlens.runtime" . | nindent 10 }}
+          readinessProbe:
+            exec:
+              command: ["python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=2)"]
+            timeoutSeconds: 4
+            periodSeconds: 10
+        - name: login
+          image: {{ .Values.proxyImage | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - name: login
+              containerPort: 4180
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: login
+          env:
+            {{- range $key := list "PUBLIC_BASE_URL" "OIDC_ISSUER_URL" "OIDC_EMAIL_DOMAIN" "OIDC_CLIENT_ID" "OIDC_CLIENT_SECRET" }}
+            - name: {{ $key | replace "OIDC_CLIENT" "OAUTH2_PROXY_CLIENT" }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $.Values.appSecret | quote }}
+                  key: {{ $key }}
+            {{- end }}
+            - name: OAUTH2_PROXY_COOKIE_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.cookieSecret | quote }}
+                  key: COOKIE_SECRET
+          args:
+            - --provider=oidc
+            - --oidc-issuer-url=$(OIDC_ISSUER_URL)
+            - --email-domain=$(OIDC_EMAIL_DOMAIN)
+            - --redirect-url=$(PUBLIC_BASE_URL)/oauth2/callback
+            - --cookie-secure=true
+            - --cookie-refresh=1h
+            - --http-address=0.0.0.0:4180
+            - --upstream=http://127.0.0.1:8000
+            - --pass-basic-auth=false
+            - --pass-user-headers=true
+            - --pass-authorization-header=false
+            - --skip-auth-strip-headers=true
+            - --request-logging=false
+            - '--skip-auth-route=^/mcp$'
+            - '--skip-auth-route=^/\.well-known/oauth-protected-resource/mcp$'
+            - '--skip-auth-route=^/\.well-known/oauth-authorization-server(\?.*)?$'
+            - '--skip-auth-route=^/(register|authorize|oauth/callback|token|revoke)(\?.*)?$'
+            - '--skip-auth-route=^/scim/v2(/.*)?$'
+            - '--skip-auth-route=POST=^/api/ingest/(seats|extra-usage|budget)$'
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  selector:
+    {{- include "agentlens.labels" . | nindent 4 }}
+    component: web
+  ports:
+    - name: http
+      port: 4180
+      targetPort: login

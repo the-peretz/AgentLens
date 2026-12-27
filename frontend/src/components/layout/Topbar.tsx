@@ -79,7 +79,7 @@ export function Topbar() {
         )}
       </div>
 
-      {demo && <span className="text-xs text-accent">Synthetic data</span>}
+      {demo && pathname !== "/personal" && <span className="text-xs text-accent">Synthetic data</span>}
       {rangeControl !== "none" && (
         <DateRangePicker
           range={range}

@@ -1,0 +1,26 @@
+{{- if .Values.rollup.enabled }}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ .Release.Name }}-rollup
+spec:
+  schedule: {{ .Values.rollup.schedule | quote }}
+  timeZone: Etc/UTC
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3600
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+          imagePullSecrets: {{ .Values.imagePullSecrets | toJson }}
+          containers:
+            - name: rollup
+              {{- include "agentlens.runtime" . | nindent 14 }}
+              command: ["python", "-m", "app.rollup", "--backfill", {{ .Values.rollup.days | quote }}]
+{{- end }}
