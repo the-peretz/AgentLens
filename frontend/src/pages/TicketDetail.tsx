@@ -95,7 +95,7 @@ function prColumns(
       ),
     });
   }
-  cols.push({
+  if (import.meta.env.MODE !== "tour") cols.push({
     key: "github",
     header: "",
     width: "90px",

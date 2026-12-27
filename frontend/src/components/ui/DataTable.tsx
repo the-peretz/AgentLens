@@ -380,7 +380,7 @@ export function DataTable<T>({
               type="button"
               disabled={exporting}
               onClick={
-                onExport
+                onExport && import.meta.env.MODE !== "tour"
                   ? () => void handleServerExport(onExport)
                   : () => downloadCsv(sorted, columns, exportName)
               }

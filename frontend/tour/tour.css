@@ -1,17 +1,19 @@
-.top,.brand,.tools,.tools a,.tools button,.top nav,.intro,.period,.tour-main footer{display:flex;align-items:center}
-.top{padding:0 4vw;gap:4vw;border-bottom:1px solid var(--hair);background:var(--panel);font-size:14px}
-.brand{font-size:20px;letter-spacing:-.05em;font-weight:650;gap:10px}
-.top nav{gap:2vw;color:var(--mut)}
-.top nav a{padding:22px 0;border-bottom:2px solid transparent}
-.top nav a.active,.top a:hover{color:var(--accent);border-color:var(--accent)}
+.tour-shell{display:flex;min-height:100vh}
+.tour-shell>aside{flex:none;position:sticky;top:0;align-self:flex-start;z-index:32}
+.tour-content{min-width:0;flex:1}
+.top,.tools,.tools a,.tools button,.intro,.period,.tour-main footer{display:flex;align-items:center}
+.top{padding:0 24px;height:60px;gap:18px;border-bottom:1px solid var(--hair);background:var(--panel);font-size:14px}
+.top h1{font-size:18px;letter-spacing:-.035em;font-weight:620;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.menu,.shade{display:none}
+.pr-list{display:grid;gap:20px;grid-template-columns:minmax(0,1fr)}
 .tools{margin-left:auto;gap:18px}.tools button,.tools a{gap:5px;font-size:13px}
 .tools button:hover{color:var(--accent)}
 .tools a{background:var(--accent);color:var(--accent-foreground);padding:7px 11px;border-radius:7px;font-weight:600}
 .top .tools a:hover{color:var(--accent-foreground);filter:brightness(1.1)}
-.tour-main{max-width:1472px;margin:auto;padding:0 3vw}
-.intro,.tour-main footer{justify-content:space-between;gap:16px;flex-wrap:wrap;padding:30px 0 22px}
+.tour-main{max-width:1472px;margin:auto;padding:0 24px}
+.intro,.tour-main footer{justify-content:space-between;gap:16px;flex-wrap:wrap;padding:21px 0 14px}
 .eyebrow{font:600 11px 'Geist Mono Variable',monospace;text-transform:uppercase;letter-spacing:.09em;color:var(--accent)}
-.intro h1{font-size:34px;letter-spacing:-.045em;font-weight:600;margin:5px 0}
+.intro p{margin-top:6px}
 .intro p,.tour-main footer{color:var(--mut);font-size:14px}
 .period{background:var(--panel);border:1px solid var(--hair);padding:4px;border-radius:9px}
 .period button{padding:6px 13px;font-size:13px;color:var(--mut);border-radius:6px}
@@ -19,14 +21,19 @@
 .tour-main footer{border-top:1px solid var(--hair);margin-top:32px;font-size:12px}
 .tour-main footer a,.profile a{color:var(--accent)}
 .workspace{overflow:auto;padding-bottom:8px}
-.profile h2{font-size:20px;margin:20px 0}
-.profile table{width:100%;text-align:right;font-size:14px}
-.profile th,.profile td{padding:10px;border-bottom:1px solid var(--hair)}
-.profile tr>:first-child{text-align:left}
 dialog{background:var(--panel);color:var(--text);border:1px solid var(--hair);margin:auto;width:min(94vw,1150px);padding:0;border-radius:16px}
 dialog::backdrop{background:#000c}dialog video{width:100%;max-height:78vh}
 dialog button{display:block;padding:10px;margin-left:auto}
-@media(max-width:930px){.top{flex-wrap:wrap;gap:4px;padding-top:16px}.top nav{order:3;width:100%;justify-content:space-between}.top nav a{padding:14px 0}.tools{gap:10px}.brand{font-size:16px;gap:4px}.brand img{width:24px}.tools a,.tools button{font-size:12px}.tools a{padding:6px}.intro{padding-top:22px}.workspace>div{min-width:0}}
+@media(max-width:930px){
+ .tour-shell>aside{display:none}
+ .tour-shell>aside.opened{display:block;position:fixed;inset:0 auto 0 0}
+ .shade{display:block;position:fixed;inset:0;background:#0009;z-index:31}
+ .menu{display:flex;gap:5px;align-items:center}
+ .top{gap:10px;padding:0 12px;flex-wrap:wrap;height:auto;min-height:56px;padding-block:10px}
+ .top h1{order:3;flex-basis:100%;font-size:20px}
+ .tools{gap:12px}.tools a,.tools button{font-size:12px}.tools a{padding:6px}
+ .tour-main{padding:0 12px}.intro{padding-top:16px}
+}
 body, #root { overflow-x: clip; }
 .workspace{position:relative}
 @media(max-width:740px){
@@ -38,5 +45,5 @@ body, #root { overflow-x: clip; }
  .workspace .grid.grid-cols-3{grid-template-columns:repeat(3,minmax(0,1fr))}
  .workspace .grid.grid-cols-3>div{padding:10px}
  .workspace .grid.grid-cols-3>div>*{white-space:normal;overflow-wrap:anywhere}
- .workspace>div:not(.profile)>div:has([role=table]){overflow-x:auto}
+ .workspace>div>div:has([role=table]){overflow-x:auto}
 }

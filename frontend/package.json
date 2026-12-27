@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -b",
-    "build:tour": "tsc --noEmit -p tour/tsconfig.json && vite build tour --config tour/vite.config.ts --outDir ../dist-tour --emptyOutDir"
+    "build:tour": "tsc --noEmit -p tour/tsconfig.json && vite build tour --mode tour --config tour/vite.config.ts --outDir ../dist-tour --emptyOutDir"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.62.11",

@@ -103,6 +103,7 @@ interface MonthFilterProps {
  * matching `GroupFilter`'s "All groups" convention.
  */
 function MonthFilter({ month, onChange }: MonthFilterProps) {
+  if (import.meta.env.MODE === "tour") return null;
   return (
     <select
       aria-label="Month"
@@ -254,7 +255,7 @@ export function Seats() {
   const days = rangeDays(range.from, range.to);
   const { group } = useGroupFilter();
   const [searchParams, setSearchParams] = useSearchParams();
-  const rawMonth = searchParams.get("month");
+  const rawMonth = import.meta.env.MODE === "tour" ? null : searchParams.get("month");
   const month = isValidMonth(rawMonth) ? rawMonth : "";
   function setMonth(next: string) {
     setSearchParams((prev) => {
@@ -517,7 +518,7 @@ export function Seats() {
               ))}
             </div>
           </div>
-          <button
+          {import.meta.env.MODE !== "tour" && <button
             ref={uploadOpener}
             type="button"
             onClick={() => setUploadOpen(true)}
@@ -525,7 +526,7 @@ export function Seats() {
           >
             <Upload size={15} aria-hidden="true" />
             Upload members CSV
-          </button>
+          </button>}
         </div>
         {members.length === 0 ? (
           <EmptyState label="No seat members found" />
@@ -545,7 +546,7 @@ export function Seats() {
           />
         )}
       </section>
-      {uploadOpen && (
+      {import.meta.env.MODE !== "tour" && uploadOpen && (
         <UploadModal
           opener={uploadOpener.current}
           onClose={() => setUploadOpen(false)}

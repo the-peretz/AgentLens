@@ -31,14 +31,14 @@ export function PullRequestDetail() {
           <h1 className="min-w-0 flex-1 text-[18px] font-semibold text-primary">
             {prLabel(pr)}
           </h1>
-          <a
+          {import.meta.env.MODE !== "tour" && <a
             href={pr.pr_url}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-1 rounded-md border border-hairline px-2.5 py-1 text-[12px] font-medium text-accent hover:bg-card-alt"
           >
             Open on GitHub ↗
-          </a>
+          </a>}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-muted">
           <Link

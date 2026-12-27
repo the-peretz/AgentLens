@@ -32,7 +32,7 @@ import {
 } from "../lib/format";
 import { usePageTitle } from "../lib/usePageHeader";
 
-const WINDOWS: ExtraUsageWindow[] = [30, 60, 90];
+const WINDOWS: ExtraUsageWindow[] = import.meta.env.MODE === "tour" ? [30] : [30, 60, 90];
 
 /** Below this, a team's summed export spend and claude.ai's budget total are
  *  treated as agreeing (rounding, and the budget being post-discount). */
@@ -442,7 +442,7 @@ export function ExtraUsage() {
                 .join(" · ")}
             </p>
           )}
-          <button
+          {import.meta.env.MODE !== "tour" && <button
             ref={uploadOpener}
             type="button"
             onClick={() => setUploadOpen(true)}
@@ -450,7 +450,7 @@ export function ExtraUsage() {
           >
             <Upload size={15} aria-hidden="true" />
             Upload report CSV
-          </button>
+          </button>}
         </div>
       </section>
 
@@ -603,7 +603,7 @@ export function ExtraUsage() {
           </section>
         </>
       )}
-      {uploadOpen && (
+      {import.meta.env.MODE !== "tour" && uploadOpen && (
         <UploadModal
           opener={uploadOpener.current}
           onClose={() => setUploadOpen(false)}

@@ -1,6 +1,6 @@
 # Public dashboard tour
 
-This Vite entry point uses the application’s real Overview, Usage, Skills and MCP Health components. It loads a synthetic snapshot instead of calling an API. The public site has no database, login form or upload endpoints. The sample date is fixed. Select 7, 14 or 30 days to switch between precomputed results.
+This Vite entry point uses the application’s analytics routes, including Security, Seat Adoption, Extra Usage and engineering reports. The Pull Requests page combines the impact summary and PR list. Follow a PR to its linked tickets, sessions, repository and author. Connections, personal setup and uploads are excluded. It loads a synthetic snapshot instead of calling an API. The public site has no database, login form or upload endpoints. The sample date is fixed. Select 7, 14 or 30 days to switch between precomputed results.
 
 From the repository root, install the [test prerequisites](../../backend/tests/README.md) and run the following commands.
 

@@ -19,6 +19,7 @@ function toIsoDate(d: Date): string {
 }
 
 function today(): Date {
+  if (import.meta.env.MODE === "tour") return new Date(import.meta.env.VITE_TOUR_DATE + "T12:00:00");
   return new Date();
 }
 

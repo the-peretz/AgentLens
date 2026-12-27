@@ -52,6 +52,42 @@ with sync_playwright() as pw:
         expect(page.locator("h1")).to_have_text("docs")
         page.get_by_role("link", name="Usage", exact=True).first.click()
         expect(page.get_by_text("Cost", exact=False).first).to_be_visible()
+        page.get_by_role("button", name="30 days").click()
+        workspace = page.locator(".workspace")
+
+        def visit(label):
+            page.locator("nav").get_by_role("link", name=label, exact=True).click()
+
+        for label, content in {
+            "Security": "Coverage",
+            "Seat Adoption": "Total active seats",
+            "Extra Usage": "Total extra spend",
+            "Impact": "Lines added",
+            "Tickets": "Median",
+            "Repos & Context": "Repositories",
+            "Desktop": "Telemetry from",
+            "Findings": "Medium severity",
+            "Users": "Export CSV",
+            "Sessions": "History",
+            "Subagents": "Launches",
+        }.items():
+            visit(label)
+            expect(workspace).to_contain_text(content)
+            assert not page.locator("input[type=password],input[type=file]").count()
+
+        for section, detail in {
+            "tickets": "Last activity",
+            "sessions": "Duration",
+            "repos": "Contributors",
+            "users": "API errors",
+        }.items():
+            visit("Pull Requests")
+            expect(workspace).to_contain_text("Median cost")
+            workspace.locator('a[href*="/pull-requests/"]').first.click()
+            expect(workspace).to_contain_text("Tokens in / out")
+            workspace.locator(f'a[href*="/{section}/"]').first.click()
+            expect(workspace).to_contain_text(detail)
+
         page.get_by_role("button", name="Walkthrough", exact=True).click()
         page.locator("video").evaluate("""v => new Promise((resolve,reject) => {
             if (v.currentTime > 0) return resolve();
@@ -60,7 +96,8 @@ with sync_playwright() as pw:
         })""")
         page.keyboard.press("Escape")
         page.set_viewport_size({"width": 390, "height": 844})
-        page.get_by_role("link", name="Overview").click()
+        page.get_by_role("button", name="Menu", exact=True).click()
+        visit("Overview")
         expect(page.get_by_role("heading", name="Overview")).to_be_visible()
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert not page.locator("input[type=password]").count()
@@ -68,7 +105,7 @@ with sync_playwright() as pw:
             "content", "https://the-peretz.github.io/AgentLens/social-preview.png"
         )
         print(
-            "Dashboard, group and date filters, Skills, MCP, Usage, video and mobile navigation passed"
+            "All 16 sections, PR drill-downs, filters, video and mobile navigation passed"
         )
     finally:
         print("Page errors", locals().get("errors", [])[:4])

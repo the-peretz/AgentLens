@@ -20,7 +20,7 @@
 
 [![AgentLens overview showing synthetic usage, costs, API errors, model rankings and skills](docs/images/overview.png)](docs/images/overview.png)
 
-[Explore the public dashboard](https://the-peretz.github.io/AgentLens/) with 30 days of fictional data. Choose a group, switch between costs by model and user, open a skill flow or inspect MCP server latency. The public tour runs in your browser and requires no credentials. For all pages, including Security and Connections, run the local demo.
+[Explore the public dashboard](https://the-peretz.github.io/AgentLens/) with 30 days of fictional data. Check [Security](https://the-peretz.github.io/AgentLens/#/security) and [Seat Adoption](https://the-peretz.github.io/AgentLens/#/seats), review [engineering impact](https://the-peretz.github.io/AgentLens/#/impact), or open a [pull request](https://the-peretz.github.io/AgentLens/#/pull-requests) to trace its cost, author, repository, ticket and sessions. The tour runs entirely in your browser. Use the local demo for Connections and private configuration.
 
 ## Personal usage without Docker
 

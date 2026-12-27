@@ -5,6 +5,7 @@ import {
   ChevronRight,
   DollarSign,
   GitBranch,
+  GitPullRequest,
   LayoutGrid,
   Lightbulb,
   Monitor,
@@ -68,6 +69,8 @@ interface NavGroup {
   items: NavItem[];
 }
 
+const publicTour = import.meta.env.MODE === "tour";
+
 const NAV_GROUPS: NavGroup[] = [
   {
     label: null,
@@ -91,8 +94,10 @@ const NAV_GROUPS: NavGroup[] = [
         icon: Terminal,
         groupAware: true,
       },
+      ...(publicTour ? [] : [
       { label: "Personal usage", href: "/personal", icon: FileChartColumn },
       { label: "Connections", href: "/connections", icon: Settings },
+      ]),
       { label: "Desktop", href: "/cowork", icon: Monitor },
     ],
   },
@@ -112,6 +117,7 @@ const NAV_GROUPS: NavGroup[] = [
         groupAware: true,
       },
       { label: "Repos & Context", href: "/repos", icon: GitBranch },
+      ...(publicTour ? [{ label: "Pull Requests", href: "/pull-requests", icon: GitPullRequest }] : []),
       { label: "Impact", href: "/impact", icon: Target },
       { label: "Tickets", href: "/tickets", icon: Ticket, groupAware: true },
       { label: "MCP Health", href: "/mcp-health", icon: Plug },
@@ -158,6 +164,17 @@ export function Sidebar() {
   const [collapsed, setCollapsed] = useState<boolean>(() =>
     readStoredCollapsed(),
   );
+  function destination(item: NavItem) {
+    const query = new URLSearchParams();
+    if (item.groupAware && activeGroup) query.set("group", activeGroup);
+    if (publicTour) {
+      for (const name of ["from", "to"]) {
+        const value = searchParams.get(name);
+        if (value) query.set(name, value);
+      }
+    }
+    return { pathname: item.href, search: query.toString() };
+  }
   const visibleGroups = NAV_GROUPS.filter(
     (group) =>
       (group.label !== "Admin" || isAdmin) &&
@@ -209,14 +226,7 @@ export function Sidebar() {
             {group.items.map((item) => (
               <NavLink
                 key={item.href}
-                to={
-                  item.groupAware && activeGroup
-                    ? {
-                        pathname: item.href,
-                        search: `?group=${encodeURIComponent(activeGroup)}`,
-                      }
-                    : item.href
-                }
+                to={destination(item)}
                 end={item.end}
                 title={collapsed ? item.label : undefined}
                 className={({ isActive }) =>
@@ -254,7 +264,7 @@ export function Sidebar() {
               {displayName}
             </span>
             <span className="text-[10.5px] text-faint">
-              {demo ? "Local demo" : isAdmin ? "Admin · SSO" : "Member · SSO"}
+              {publicTour ? "Public demo" : demo ? "Local demo" : isAdmin ? "Admin · SSO" : "Member · SSO"}
             </span>
           </div>
         )}
