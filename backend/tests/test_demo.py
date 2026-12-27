@@ -3,12 +3,11 @@ import secrets
 from collections import Counter
 
 import pytest
+from app import app, connect, migrate, reset, seed
+from events import Event, insert_event
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from testcontainers.community.postgres import PostgresContainer
-
-from app import app, connect, migrate, reset, seed
-from events import Event, insert_event
 
 
 @pytest.fixture(scope="module")
@@ -37,7 +36,11 @@ def test_demo_api(database):
         assert client.get("/health").json() == {"status": "ok"}
         url = "/api/sessions"
         sessions = client.get(url).json()["sessions"]
-        assert Counter(row["provider"] for row in sessions) == dict(claude=2, codex=2, cursor=2)
+        assert Counter(row["provider"] for row in sessions) == {
+            "claude": 2,
+            "codex": 2,
+            "cursor": 2,
+        }
         assert sum(row["input_tokens"] or 0 for row in sessions) == 600
         for row in sessions:
             assert (
@@ -62,14 +65,14 @@ def test_demo_api(database):
             assert client.get(url + "?" + params).status_code == 422
 
 
-START = dict(
-    version=1,
-    provider="claude",
-    source_event_id="start",
-    session_id="extra",
-    occurred_at="2026-01-01T10:00:00Z",
-    event_type="session_start",
-)
+START = {
+    "version": 1,
+    "provider": "claude",
+    "source_event_id": "start",
+    "session_id": "extra",
+    "occurred_at": "2026-01-01T10:00:00Z",
+    "event_type": "session_start",
+}
 
 
 @pytest.mark.parametrize(
@@ -118,3 +121,12 @@ def test_scoped_retries_and_reset(database):
             "demo": 10,
             "other": 1,
         }
+
+
+def test_password_file(database, monkeypatch, tmp_path):
+    password = tmp_path / "password"
+    password.write_text(os.environ["PGPASSWORD"] + "\n")
+    monkeypatch.delenv("PGPASSWORD")
+    monkeypatch.setenv("PGPASSWORD_FILE", str(password))
+    with connect() as db:
+        assert db.execute("SELECT current_database()").fetchone() == ("demo_test",)

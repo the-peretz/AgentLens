@@ -5,10 +5,9 @@ from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import psycopg
+from events import Event, Provider, insert_event
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
-
-from events import Event, Provider, insert_event
 
 DEMO = "demo"
 
@@ -19,7 +18,7 @@ def connect():
         port=os.getenv("PGPORT", "5432"),
         dbname=os.environ["PGDATABASE"],
         user=os.environ["PGUSER"],
-        password=os.environ["PGPASSWORD"],
+        password=os.getenv("PGPASSWORD") or Path(os.environ["PGPASSWORD_FILE"]).read_text().strip(),
         connect_timeout=5,
     )
 
@@ -33,7 +32,7 @@ def seed(db):
         for index, time in enumerate(times, 1):
             session = f"{provider}-{index}"
             start = datetime.fromisoformat(f"2026-01-{time}Z")
-            base = dict(version=1, provider=provider, session_id=session, model=model)
+            base = {"version": 1, "provider": provider, "session_id": session, "model": model}
             insert_event(
                 db,
                 DEMO,
@@ -131,13 +130,13 @@ def sessions(provider: Provider | None = None, start: date | None = None, end: d
         ).fetchall()
     return {
         "sessions": [
-            dict(
-                id=session,
-                provider=name,
-                model=model,
-                started_at=timestamp.astimezone(UTC).isoformat().replace("+00:00", "Z"),
-                input_tokens=int(tokens) if tokens is not None else None,
-            )
+            {
+                "id": session,
+                "provider": name,
+                "model": model,
+                "started_at": timestamp.astimezone(UTC).isoformat().replace("+00:00", "Z"),
+                "input_tokens": int(tokens) if tokens is not None else None,
+            }
             for session, name, model, timestamp, tokens in rows
         ]
     }
