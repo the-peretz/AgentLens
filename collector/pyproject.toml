@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling==1.33.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "agentlens-collector"
+version = "0.1.0"
+description = "Local AI usage reports for Claude Code, Codex and Cursor, with optional AgentLens team sync"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "AgentLens contributors" }]
+
+[project.urls]
+Repository = "https://github.com/the-peretz/AgentLens"
+Documentation = "https://github.com/the-peretz/AgentLens/tree/main/collector"
+Issues = "https://github.com/the-peretz/AgentLens/issues"
+
+[project.scripts]
+agentlens-collector = "agentlens_collector.agentlens:main"
+agentlens-background = "agentlens_collector.background:main"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["agentlens.py", "background.py", "__init__.py", "README.md", "LICENSE", "pyproject.toml"]
+
+[tool.hatch.build.targets.wheel]
+only-include = ["agentlens.py", "background.py", "__init__.py"]
+sources = { "" = "agentlens_collector" }

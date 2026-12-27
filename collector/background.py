@@ -1,7 +1,6 @@
 """Scheduled personal reports for macOS and Linux. Run once per invocation."""
 
 import argparse
-import fcntl
 import getpass
 import http.client
 import json
@@ -13,7 +12,10 @@ import tempfile
 from urllib.parse import urlsplit
 import warnings
 
-import agentlens
+if __package__:
+    from . import agentlens
+else:
+    import agentlens
 
 HOME = Path.home() / ".config" / "agentlens"
 CONFIG = HOME / "collector.json"
@@ -126,6 +128,10 @@ def main():
     setup.add_argument("--team", help="HTTPS origin for optional device sync")
     commands.add_parser("run", help="Refresh reports once")
     args = cli.parse_args()
+    if os.name != "posix":
+        cli.error("Background collection requires macOS or Linux.")
+    import fcntl
+
     os.umask(0o077)
     try:
         HOME.mkdir(mode=0o700, parents=True, exist_ok=True)

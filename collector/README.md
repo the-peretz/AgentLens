@@ -1,15 +1,23 @@
-# Personal usage without a server
+# AgentLens Collector
 
-Use Python 3.11 or newer. No packages, account, Docker, or Coralogix credentials are needed. From the checkout, provide only files you are authorized to analyze.
+Summarize Claude Code, Codex and Cursor usage in private HTML or JSON reports. Requires Python 3.11 or newer and has no runtime dependencies. Installation starts no services. Only analyze files you have permission to read.
+
+## Install
+
+In a virtual environment, install from the [AgentLens checkout](https://github.com/the-peretz/AgentLens) with `python -m pip install ./collector`. For a released PyPI version, use `python -m pip install agentlens-collector`.
+
+To run directly from a checkout without installation, substitute `python3 collector/agentlens.py` for `agentlens-collector` and `python3 collector/background.py` for `agentlens-background`.
+
+## Create a report
 
 ```sh
-python3 collector/agentlens.py --claude /path/to/session.jsonl --out agentlens-report.html
+agentlens-collector --claude /path/to/session.jsonl --out agentlens-report.html
 ```
 
 Open the HTML file locally. For an interactive view in an existing AgentLens dashboard, generate a JSON report, then choose **Activity → Personal usage** and open the file.
 
 ```sh
-python3 collector/agentlens.py --days 14 --models --json \
+agentlens-collector --days 14 --models --json \
   --claude /path/to/claude.jsonl \
   --codex /path/to/codex.jsonl \
   --cursor /path/to/usage.csv \
@@ -39,17 +47,17 @@ The Personal usage page reads the generated JSON in browser memory. It accepts u
 On macOS or Linux, choose the sources to refresh. Omit unused flags. Only select dedicated directories or files you trust. Each run scans the selected trees for Claude `*.jsonl` and Codex `rollout-*.jsonl` files. For Cursor, point `--cursor` at a personal CSV export or a directory containing your exports. Refresh exports yourself. Only the most recently modified CSV per directory is used.
 
 ```sh
-python3 collector/background.py configure --days 30 \
+agentlens-background configure --days 30 \
   --claude "$HOME/.claude/projects" --codex "$HOME/.codex/sessions"
-python3 collector/background.py run
+agentlens-background run
 ```
 
 Open `~/.config/agentlens/report.html` or load `report.json` from the same directory into **Personal usage**. Both reports are private to your OS account. Each successful scan replaces the reports with a fresh snapshot for 1–90 UTC days. If there is no usage or a complete record is malformed, check the last successful report's modification time. The collector skips empty sessions and defers incomplete final JSON lines until the next scan.
 
-To refresh hourly, use `crontab -e` under your own account. Append this line using the absolute paths to your Python 3.11+ interpreter and checkout. Keep the checkout in a trusted location. No daemon or privileged account is needed.
+To refresh hourly, use `crontab -e` under your own account. Append this line using the absolute path printed by `command -v agentlens-background` after installation. No daemon or privileged account is needed.
 
 ```cron
-15 * * * * "/absolute/path/to/python3" "/absolute/path/to/AgentLens/collector/background.py" run
+15 * * * * "/absolute/path/to/agentlens-background" run
 ```
 
 ### Optional team sync
