@@ -2,13 +2,29 @@
 
 The team stack uses a dedicated PostgreSQL volume, a FastAPI service serving the React frontend, and [OAuth2 Proxy](https://oauth2-proxy.github.io/oauth2-proxy/configuration/overview/) for browser sign-in. The local demo is a separate Compose project. Keep the default project names and keep their volumes separate. Never run the demo against a team database.
 
-## OIDC and deployment
+## Sign-in and deployment
 
 1. Choose an HTTPS origin, for example `https://dashboard.example.org`. Route it through your TLS reverse proxy to `127.0.0.1:4180` on the Docker host. Preserve the original Host, path and query string. Remove client-provided identity headers including `X-Forwarded-Email` and `X-Auth-Request-Email`. Keep FastAPI port 8000 private to the shared API and login network namespace.
-2. Create a confidential OIDC application for authorized team users. Register `https://dashboard.example.org/oauth2/callback` for browser login. Restrict app assignments at the IdP. Use an issuer that supplies a verified email and supports discovery.
-3. For a new installation, run `python3 scripts/init-team.py` to create a private team.env and a random cookie secret. Optional flags `--mcp`, `--scim` and `--ingest` generate separate credentials and enable the requested endpoints. The helper refuses to overwrite an existing file. Enter your exact issuer URL, client credentials, one permitted email domain, and the public HTTPS origin without a trailing slash. Replace every example domain. For manual rotation, generate a new cookie secret with `openssl rand -base64 32 | tr '+/' '-_'`. Keep the file private.
+2. Choose one provider below and create a confidential application for authorized team users. Register `https://dashboard.example.org/oauth2/callback` for browser login. Restrict app assignments at the IdP.
+3. For a new installation, open **Activity → Connections → Team sign-in** on your trusted local demo. Download the generated file, move it to the project root on the host as `team.env`, run `chmod 600 team.env` and remove any extra copies. This file contains plaintext secrets. Alternatively, run `python3 scripts/init-team.py` to create a private team.env and a random cookie secret. Optional flags `--mcp`, `--scim` and `--ingest` generate separate credentials and enable the requested endpoints. The helper refuses to overwrite an existing file. Enter your provider settings, client credentials, one permitted email domain, and the public HTTPS origin without a trailing slash. Replace every example domain. For manual rotation, generate a new cookie secret with `openssl rand -base64 32 | tr '+/' '-_'`. Keep the file private.
 4. Configure the roles and selected integrations below. Start with `./scripts/team up -d --build`. The API applies migrations before serving requests. Check `./scripts/team ps -a` and `./scripts/team logs api login`. Open your HTTPS origin. Recreate both services together after changing identity settings.
 5. Back up PostgreSQL and the credentials volume before upgrades. Keep a separate backup of the MCP encryption key. Use `./scripts/team down` to stop without removing volumes. The team stack does not seed demo data.
+
+### Provider settings
+
+All providers use the existing `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and `OIDC_EMAIL_DOMAIN` fields. Set one exact organization email domain. Rotate the cookie secret when changing providers so prior sessions expire. Keep existing integration credentials when updating a deployment.
+
+| AUTH_PROVIDER | Setup |
+| --- | --- |
+| `github` | Set `GITHUB_ORG` to one organization slug. Install the [GitHub App](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app) there with read access to organization members and user email addresses. Use its OAuth client ID and secret. Check [organization access](https://oauth2-proxy.github.io/oauth2-proxy/configuration/providers/github/) and ensure members have a verified primary email in the allowed domain. |
+| `google` | Create a [Google OAuth web client](https://oauth2-proxy.github.io/oauth2-proxy/configuration/providers/google/) and restrict its audience to your organization. |
+| `oidc` (default) | Set `OIDC_ISSUER_URL` to your HTTPS issuer with discovery and verified email. Use this provider for MCP OAuth. Static MCP credentials work with all three providers. |
+
+Clear the issuer for Google and GitHub. Separate from team login, **Connections** can verify a personal access token through [GitHub's authenticated user endpoint](https://docs.github.com/en/rest/users/users#get-the-authenticated-user). The browser sends it directly to GitHub and displays the login for this page only. Enter credentials only on a deployment you control.
+
+### Device uploads
+
+[Schedule the collector](../collector/README.md#automatic-background-collection) and pair under **Personal usage**. The proxy passes only POST requests on `/api/collector/snapshot` to the device handler without a browser session. Preserve Authorization and exclude credentials and request bodies from ingress logs. One hashed device credential per user permits replacing that user's daily snapshot for 90 days. Expired devices are rejected and removed on the next collector status read. Revoke to delete immediately. Database backups may retain older snapshots. These personal reports remain separate from fleet analytics.
 
 ### Roles and security
 

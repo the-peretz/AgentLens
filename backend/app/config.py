@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     agentlens_demo: bool = False
     database_url: str = ""
     database_password_file: str = ""
+    auth_provider: str = "oidc"
+    github_org: str = ""
     oidc_email_domain: str = ""
     extension_id: str = Field("", pattern=r"^([a-p]{32})?$")
     claude_application: str = Field("claude-code", pattern=r"^[a-zA-Z0-9_.-]+$")
@@ -72,7 +74,18 @@ class Settings(BaseSettings):
         elif self.dev_viewer_email:
             raise ValueError("DEV_VIEWER_EMAIL is not available in team mode")
         if not self.agentlens_demo:
-            for name in ("oidc_issuer_url", "public_base_url", "coralogix_query_url"):
+            if self.auth_provider not in {"oidc", "google", "github"}:
+                raise ValueError("Unsupported AUTH_PROVIDER")
+            if self.auth_provider == "github" and not re.fullmatch(
+                r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?", self.github_org
+            ):
+                raise ValueError("GitHub sign-in requires GITHUB_ORG")
+            if self.mcp_oauth_enabled and self.auth_provider != "oidc":
+                raise ValueError("MCP OAuth requires the OIDC provider")
+            urls = ["public_base_url", "coralogix_query_url"]
+            if self.auth_provider == "oidc":
+                urls.append("oidc_issuer_url")
+            for name in urls:
                 value = getattr(self, name)
                 parsed = urlsplit(value)
                 if (parsed.scheme != "https" or not parsed.hostname or parsed.username is not None

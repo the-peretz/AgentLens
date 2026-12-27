@@ -7,6 +7,8 @@ This chart installs one web pod with the AgentLens API and OAuth2 Proxy sharing 
 3. Using your secret manager, provision a Secret named `agentlens-app` with `DATABASE_URL`, `PUBLIC_BASE_URL`, `OIDC_ISSUER_URL`, `OIDC_EMAIL_DOMAIN`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET` and selected [team settings](../../../docs/self-hosting.md). Put `COOKIE_SECRET` in a separate `agentlens-cookie` Secret. Never commit Secret manifests. The chart forces team mode.
 4. Configure your ingress to enforce TLS, remove untrusted identity headers, preserve the host and forward to the release service on port 4180. Limit ingress sources with your cluster policy. Configure the browser callback and optional MCP callback using the external origin.
 
+Choose one [sign-in provider](../../../docs/self-hosting.md#provider-settings). The default `authProvider: oidc` requires the issuer. For `authProvider: google` or `authProvider: github`, omit the issuer and keep the client and domain Secret keys above. GitHub also requires the chart value `githubOrg`. Rotate the cookie secret when switching providers.
+
 Render without contacting Kubernetes from the repository root.
 
 ```sh

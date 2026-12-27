@@ -864,3 +864,13 @@ class ClaudeOrg(Base):
     org_uuid: Mapped[str] = mapped_column(String(36), primary_key=True)
     team_name: Mapped[str] = mapped_column(String(255))
     updated_at: Mapped[dt.datetime] = mapped_column(DateTime)
+
+
+class CollectorDevice(Base):
+    __tablename__ = "collector_devices"
+
+    owner: Mapped[str] = mapped_column(String(320), primary_key=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), index=True)
+    updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    report: Mapped[dict | None] = mapped_column(JSON(none_as_null=True))

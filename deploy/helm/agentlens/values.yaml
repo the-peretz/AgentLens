@@ -1,5 +1,7 @@
 # Supply an image you have built or published. Use a version tag or digest.
 image: ""
+authProvider: oidc
+githubOrg: ""
 proxyImage: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6
 appSecret: agentlens-app
 cookieSecret: agentlens-cookie

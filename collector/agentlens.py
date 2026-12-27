@@ -94,7 +94,18 @@ def cursor(stream):
         yield day(row["Date"]), label(row["Model"]), count(row[input_col]), count(row["Output Tokens"])
 
 
-def collect(args):
+def complete_lines(stream):
+    for line in stream:
+        # A live writer may be halfway through the last JSONL record.
+        if not line.endswith(("\n", "\r")):
+            try:
+                json.loads(line)
+            except json.JSONDecodeError:
+                return
+        yield line
+
+
+def collect(args, *, background=False):
     rows = {}
     seen = set()
     today = dt.datetime.now(dt.UTC).date()
@@ -110,14 +121,15 @@ def collect(args):
             seen.add(key)
             found = False
             with path.open(encoding="utf-8-sig", newline="") as stream:
-                for date, model, incoming, outgoing in parser(stream):
+                lines = complete_lines(stream) if background and parser != cursor else stream
+                for date, model, incoming, outgoing in parser(lines):
                     found = True
                     if date < cutoff or date > today:
                         continue
                     group = (date.isoformat(), provider, model if args.models else "hidden")
                     totals = rows.setdefault(group, Counter())
                     totals.update(input_tokens=incoming, output_tokens=outgoing, records=1)
-            if not found:
+            if not found and not background:
                 raise ValueError(f"No supported usage records in a {provider} input")
     if not rows:
         raise ValueError("No usage in this window. Choose input files or expand --days.")

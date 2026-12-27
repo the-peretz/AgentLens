@@ -4,6 +4,7 @@ import { RequireAdmin } from "./components/layout/RequireAdmin";
 import { RequireSecurity } from "./components/layout/RequireSecurity";
 import { Cowork } from "./pages/Cowork";
 import { Findings } from "./pages/Findings";
+import { Connections } from "./pages/Connections";
 import { Personal } from "./pages/Personal";
 import { Overview } from "./pages/Overview";
 import { Impact } from "./pages/Impact";
@@ -34,6 +35,7 @@ export const routes: RouteObject[] = [
     element: <AppShell />,
     children: [
       { index: true, element: <Overview /> },
+      { path: "connections", element: <Connections /> },
       { path: "personal", element: <Personal /> },
       { path: "users", element: <Users /> },
       { path: "users/:email", element: <UserDetail /> },

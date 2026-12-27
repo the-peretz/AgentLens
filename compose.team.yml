@@ -13,10 +13,12 @@ services:
       AGENTLENS_DEMO: "false"
       DATABASE_PASSWORD_FILE: /credentials/password
       PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?Set the external HTTPS origin}
-      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:?Set the issuer}
+      AUTH_PROVIDER: ${AUTH_PROVIDER:-oidc}
+      GITHUB_ORG: ${GITHUB_ORG:-}
+      OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
       OIDC_EMAIL_DOMAIN: ${OIDC_EMAIL_DOMAIN:?Set one organization domain}
-      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set the OIDC client ID}
-      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set the OIDC secret}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set the OAuth client ID}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set the OAuth secret}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       SECURITY_EMAILS: ${SECURITY_EMAILS:-}
       SECURITY_INTERNAL_DOMAINS: ${SECURITY_INTERNAL_DOMAINS:-}
@@ -63,12 +65,13 @@ services:
         condition: service_healthy
         restart: true
     environment:
+      OAUTH2_PROXY_GITHUB_ORG: ${GITHUB_ORG:-}
+      OAUTH2_PROXY_OIDC_ISSUER_URL: ${OIDC_ISSUER_URL:-}
       OAUTH2_PROXY_CLIENT_ID: ${OIDC_CLIENT_ID}
       OAUTH2_PROXY_CLIENT_SECRET: ${OIDC_CLIENT_SECRET}
       OAUTH2_PROXY_COOKIE_SECRET: ${COOKIE_SECRET:?Set an independent cookie secret}
     command:
-      - --provider=oidc
-      - --oidc-issuer-url=${OIDC_ISSUER_URL}
+      - --provider=${AUTH_PROVIDER:-oidc}
       - --email-domain=${OIDC_EMAIL_DOMAIN}
       - --redirect-url=${PUBLIC_BASE_URL}/oauth2/callback
       - --cookie-secure=true
@@ -85,4 +88,5 @@ services:
       - '--skip-auth-route=^/\.well-known/oauth-authorization-server(\?.*)?$$'
       - '--skip-auth-route=^/(register|authorize|oauth/callback|token|revoke)(\?.*)?$$'
       - '--skip-auth-route=^/scim/v2(/.*)?$$'
+      - '--skip-auth-route=POST=^/api/collector/snapshot$$'
       - '--skip-auth-route=POST=^/api/ingest/(seats|extra-usage|budget)$$'

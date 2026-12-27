@@ -14,6 +14,10 @@ envFrom:
   - secretRef:
       name: {{ .Values.appSecret | quote }}
 env:
+  - name: AUTH_PROVIDER
+    value: {{ .Values.authProvider | quote }}
+  - name: GITHUB_ORG
+    value: {{ .Values.githubOrg | quote }}
   - name: AGENTLENS_DEMO
     value: "false"
   - name: DATABASE_PASSWORD_FILE

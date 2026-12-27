@@ -20,7 +20,9 @@ class IdentityBoundary:
             if scope["method"] not in {"GET", "HEAD"}:
                 return await JSONResponse({"detail": "Read-only demo"}, 403)(scope, receive, send)
             identity = "demo@example.org"
-        elif path.startswith("/api/") and path != "/api/health" and not path.startswith("/api/ingest/"):
+        elif (path.startswith("/api/") and path != "/api/health"
+              and not path.startswith("/api/ingest/")
+              and not (scope["method"] == "POST" and path == "/api/collector/snapshot")):
             # Uvicorn runs on loopback with proxy header processing disabled.
             peer = scope.get("client")
             emails = headers.getlist("x-forwarded-email")

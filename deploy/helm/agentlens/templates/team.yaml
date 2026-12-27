@@ -51,6 +51,9 @@ spec:
                 secretKeyRef:
                   name: {{ $.Values.appSecret | quote }}
                   key: {{ $key }}
+                  {{- if and (eq $key "OIDC_ISSUER_URL") (ne $.Values.authProvider "oidc") }}
+                  optional: true
+                  {{- end }}
             {{- end }}
             - name: OAUTH2_PROXY_COOKIE_SECRET
               valueFrom:
@@ -58,8 +61,14 @@ spec:
                   name: {{ .Values.cookieSecret | quote }}
                   key: COOKIE_SECRET
           args:
-            - --provider=oidc
+            - --provider={{ .Values.authProvider }}
+            {{- if eq .Values.authProvider "oidc" }}
             - --oidc-issuer-url=$(OIDC_ISSUER_URL)
+            {{- else if eq .Values.authProvider "github" }}
+            - --github-org={{ required "Set githubOrg" .Values.githubOrg }}
+            {{- else if ne .Values.authProvider "google" }}
+            {{- fail "Unsupported authProvider" }}
+            {{- end }}
             - --email-domain=$(OIDC_EMAIL_DOMAIN)
             - --redirect-url=$(PUBLIC_BASE_URL)/oauth2/callback
             - --cookie-secure=true
@@ -76,6 +85,7 @@ spec:
             - '--skip-auth-route=^/\.well-known/oauth-authorization-server(\?.*)?$'
             - '--skip-auth-route=^/(register|authorize|oauth/callback|token|revoke)(\?.*)?$'
             - '--skip-auth-route=^/scim/v2(/.*)?$'
+            - '--skip-auth-route=POST=^/api/collector/snapshot$'
             - '--skip-auth-route=POST=^/api/ingest/(seats|extra-usage|budget)$'
 ---
 apiVersion: v1

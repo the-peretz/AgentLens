@@ -26,6 +26,8 @@ Use the [offline importer](collector/) to summarize selected Claude Code or Code
 python3 collector/agentlens.py --claude /path/to/session.jsonl --out agentlens-report.html
 ```
 
+For [automatic background collection](collector/README.md#automatic-background-collection), select your session folders and schedule an hourly scan. Reports stay on the device by default. Pair a device in **Personal usage** to sync daily totals to your own team account. Cursor requires a refreshed usage CSV.
+
 ## Try the demo
 
 Install Docker with Compose 2.20 or later. Run these commands from a terminal.
@@ -51,7 +53,7 @@ The demo binds to loopback and shows both administrator and security views. It i
 | Findings and Security | Review trends, identity mismatches, tool activity, command families and MCP usage |
 | MCP | Inspect server connections, failures and disconnects. Connect an MCP client to 15 analytics tools |
 | Administration | Upload membership and spending snapshots, see seat adoption, overlapping seats and extra usage |
-| Integrations | OIDC sign-in, SCIM users and groups, Coralogix queries, Slack notifications and browser-assisted imports |
+| Integrations | Google, GitHub App or OIDC sign-in, SCIM users and groups, Coralogix queries, Slack notifications and browser-assisted imports |
 
 ## Screenshots
 
@@ -75,13 +77,15 @@ The demo binds to loopback and shows both administrator and security views. It i
 
 ## Self-host for a team
 
+In your own local demo, open **Activity → Connections** to enter your GitHub App, Google or OIDC client details and download a private Compose configuration. A personal GitHub token can verify your GitHub profile in the same screen. Team access always uses the configured provider.
+
 Follow the [deployment guide](docs/self-hosting.md) to configure the separate [team stack](compose.team.yml). It uses your identity provider and your own telemetry source. Review the access rules and validate integrations in your environment before onboarding users. The demo needs no provider accounts.
 
-The [three-provider example](examples/multiprovider/) remains available separately. Its Codex and Cursor sessions are synthetic. Live collection in the full application uses the Claude telemetry schema.
+The [three-provider example](examples/multiprovider/) remains available separately. Its Codex and Cursor sessions are synthetic. Fleet analytics in the full application uses the Claude telemetry schema.
 
 ## Deployment and community
 
-- [Kubernetes team chart](deploy/helm/agentlens/) for an existing PostgreSQL database and OIDC provider.
+- [Kubernetes team chart](deploy/helm/agentlens/) for an existing PostgreSQL database and sign-in provider.
 - [Container workflow](.github/workflows/container.yml) builds pull request changes and publishes Linux amd64 images to GHCR when a maintainer publishes a versioned GitHub release. Manual runs only build the image.
 - [Contribution guide](CONTRIBUTING.md) and [private security reporting](SECURITY.md).
 

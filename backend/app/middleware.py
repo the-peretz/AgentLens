@@ -17,7 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.auth import ingest_token_error
 from app.viewer import request_is_admin
 
-SMALL_BODY_PATHS = frozenset({"/register", "/token", "/revoke", "/api/ingest/budget"})
+SMALL_BODY_PATHS = frozenset({"/register", "/token", "/revoke", "/api/ingest/budget", "/api/collector/snapshot"})
 BODY_TOO_LARGE_DETAIL = "request body too large"
 logger = logging.getLogger(__name__)
 

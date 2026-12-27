@@ -29,4 +29,4 @@ with os.fdopen(fd, "w", encoding="utf-8") as output:
     for line in settings:
         key = line.partition("=")[0]
         print(f"{key}={values[key]}" if key in values else line, file=output)
-print("Created team.env. Replace example domains and supply OIDC settings before startup.")
+print("Created team.env. Replace example domains and supply sign-in provider settings before startup.")

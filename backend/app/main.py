@@ -22,6 +22,7 @@ from app.api import (
     extra_usage,
     findings,
     groups,
+    collector,
     ingest,
     me,
     model_usage,
@@ -186,6 +187,7 @@ def create_app(
     app.include_router(tickets.router)
     app.include_router(security.router)
     app.include_router(subagents.router)
+    app.include_router(collector.router)
     app.include_router(ingest.router)
 
     if settings.scim_enabled:

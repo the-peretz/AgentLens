@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { CollectorPanel } from "../components/CollectorPanel";
 import { Card } from "../components/ui/Card";
 import { StatTile } from "../components/ui/StatTile";
 import { usePageTitle } from "../lib/usePageHeader";
@@ -33,7 +34,7 @@ function parseReport(text: string): Daily[] {
 }
 
 export function Personal() {
-  usePageTitle("Personal usage", "Browser only");
+  usePageTitle("Personal usage", "Device reports");
   const [rows, setRows] = useState<Daily[]>([]);
   const [provider, setProvider] = useState("");
   const [error, setError] = useState(false);
@@ -62,6 +63,11 @@ export function Personal() {
   }
 
   return <div className="flex flex-col gap-4">
+    <CollectorPanel show={report => {
+      const next = report ? parseReport(JSON.stringify(report)) : [];
+      clear();
+      setRows(next);
+    }} />
     <Card title="Open a local report" actions={rows.length > 0 &&
       <button className="text-accent" onClick={clear}>Clear report</button>}>
       <p className="text-sm text-muted">

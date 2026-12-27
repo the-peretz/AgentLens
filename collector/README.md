@@ -33,3 +33,29 @@ Use non-overlapping files. Copies of the same records in different files can be 
 Only UTC dates, provider names, counts, and optionally model labels are exported. Model labels can reveal internal deployment names. The importer reads raw files in memory but omits messages, commands, user identities, paths and session IDs from output. Treat reports as private. They remain on disk until you remove them.
 
 The Personal usage page reads the generated JSON in browser memory. It accepts up to 5 MiB and 20,000 daily rows, and clears them on navigation away from the page. It never posts them to team APIs or mixes them with the demo. Only open a report in a dashboard instance you trust. Do not select raw transcripts in the browser.
+
+## Automatic background collection
+
+On macOS or Linux, choose the sources to refresh. Omit unused flags. Only select dedicated directories or files you trust. Each run scans the selected trees for Claude `*.jsonl` and Codex `rollout-*.jsonl` files. For Cursor, point `--cursor` at a personal CSV export or a directory containing your exports. Refresh exports yourself. Only the most recently modified CSV per directory is used.
+
+```sh
+python3 collector/background.py configure --days 30 \
+  --claude "$HOME/.claude/projects" --codex "$HOME/.codex/sessions"
+python3 collector/background.py run
+```
+
+Open `~/.config/agentlens/report.html` or load `report.json` from the same directory into **Personal usage**. Both reports are private to your OS account. Each successful scan replaces the reports with a fresh snapshot for 1–90 UTC days. If there is no usage or a complete record is malformed, check the last successful report's modification time. The collector skips empty sessions and defers incomplete final JSON lines until the next scan.
+
+To refresh hourly, use `crontab -e` under your own account. Append this line using the absolute paths to your Python 3.11+ interpreter and checkout. Keep the checkout in a trusted location. No daemon or privileged account is needed.
+
+```cron
+15 * * * * "/absolute/path/to/python3" "/absolute/path/to/AgentLens/collector/background.py" run
+```
+
+### Optional team sync
+
+Local collection stays offline by default. To share a snapshot with your own account on a trusted team server, pair a device on **Personal usage**. Repeat the full `configure` command with the extra flag `--team https://dashboard.example.org` using your server's HTTPS origin. Paste the device token at the hidden prompt. Each configuration replaces all prior settings. The token and input paths are stored in plaintext in `~/.config/agentlens/collector.json` with mode 0600. Keep this directory private and out of shared backups.
+
+Each paired run sends the same daily aggregates as `report.json` over HTTPS, including UTC date, provider, record count and input/output token counts. Model names are hidden. Anyone with database access could read these totals. Uploads replace the previous snapshot. If upload fails, local reports are still saved and the next run sends a new snapshot.
+
+Remove the cron entry to stop automatic runs. Revoke pairing on **Personal usage** to delete the server snapshot and disable the token. Run `configure` again without `--team` to continue offline, or delete `collector.json`, `report.html`, `report.json` and `collector.lock` from `~/.config/agentlens/` to remove local state.
