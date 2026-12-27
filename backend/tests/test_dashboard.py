@@ -152,3 +152,128 @@ def test_personal_reports_stay_local_and_can_be_cleared(page):
     expect(page.locator("tbody tr")).to_contain_text("Cursor")
     page.get_by_role("button", name="Clear report").click()
     expect(page.locator("tbody")).to_have_count(0)
+
+
+def open_setup(page, origin="http://localhost", *, wait_for_action=None):
+    page.add_init_script("""
+        window.copies = [];
+        Object.defineProperty(navigator, 'clipboard', { value: {
+            async writeText(text) {
+                if (window.denyCopy) throw new Error('denied');
+                window.copies.push(text);
+            }
+        } });
+    """)
+    page.goto(origin + "/personal")
+    if wait_for_action:
+        expect(page.get_by_role("button", name=wait_for_action)).to_be_visible()
+    page.get_by_text("Collector setup", exact=True).click()
+    expect(page.get_by_role("checkbox", name="Claude Code")).to_be_visible()
+
+
+def expect_setup_blocked(page):
+    expect(page.locator("code").filter(has_text="agentlens-background configure")).to_have_count(0)
+    expect(page.locator("code").filter(has_text="agentlens-background run")).to_have_count(0)
+    expect(page.get_by_role("button", name=re.compile("Copy (configure|run)"))).to_have_count(0)
+
+
+def test_collector_setup_local_sources_and_copy(page):
+    open_setup(page)
+    expect(page.get_by_text("agentlens-collector --json", exact=True)).to_be_visible()
+    expect(
+        page.get_by_text("python -m pip install agentlens-collector", exact=True)
+    ).to_be_visible()
+    flags = {
+        "Claude Code": '--claude "$HOME/.claude/projects"',
+        "Codex": '--codex "$HOME/.codex/sessions"',
+        "Cursor": '--cursor "$HOME/Downloads/cursor-usage.csv"',
+    }
+    for name in flags:
+        expect(page.get_by_role("checkbox", name=name)).not_to_be_checked()
+    expect_setup_blocked(page)
+    command = "agentlens-background configure"
+    for name, flag in flags.items():
+        page.get_by_role("checkbox", name=name).check()
+        command += " " + flag
+        expect(page.get_by_text(command, exact=True)).to_be_visible()
+        expect(page.get_by_text("Copied", exact=True)).to_have_count(0)
+        page.get_by_role("button", name="Copy configure").click()
+        expect(page.get_by_text("Copied", exact=True)).to_be_visible()
+        assert page.evaluate("window.copies.at(-1)") == command
+    expect(page.get_by_text("agentlens-background run", exact=True)).to_be_visible()
+    page.evaluate("window.denyCopy = true")
+    page.get_by_role("button", name="Copy run").click()
+    expect(page.get_by_text(re.compile("copy manually", re.I))).to_be_visible()
+    for name in flags:
+        page.get_by_role("checkbox", name=name).uncheck()
+    expect_setup_blocked(page)
+
+
+def team_viewer(route):
+    route.fulfill(json={"email": "member@example.org", "demo": False})
+
+
+def test_collector_setup_pending_and_failed_status(page):
+    viewer, status = [], []
+    page.route("**/api/me", viewer.append)
+    page.route("**/api/collector", status.append)
+    open_setup(page)
+    page.get_by_role("checkbox", name="Codex").check()
+    expect_setup_blocked(page)
+    with page.expect_request("**/api/collector"):
+        team_viewer(viewer.pop())
+    expect(page.get_by_role("button", name="Checking…")).to_be_visible()
+    page.get_by_text("Collector setup", exact=True).click()
+    page.get_by_role("checkbox", name="Codex").check()
+    expect_setup_blocked(page)
+    status.pop().fulfill(status=503)
+    expect(page.get_by_role("button", name="Retry")).to_be_visible()
+    expect_setup_blocked(page)
+
+
+def test_collector_setup_pairing_and_private_token(page):
+    pending = []
+    page.route("**/api/me", team_viewer)
+    page.route("**/api/collector", lambda route: route.fulfill(json={"paired": False}))
+    page.route("**/api/collector/pair", pending.append)
+    open_setup(page, "https://localhost", wait_for_action="Pair device")
+    page.get_by_role("checkbox", name="Codex").check()
+    command = 'agentlens-background configure --codex "$HOME/.codex/sessions"'
+    expect(page.get_by_text(command, exact=True)).to_be_visible()
+    pair = page.get_by_role("button", name="Pair device")
+    with page.expect_request("**/api/collector/pair"):
+        pair.click()
+    expect(pair).to_be_disabled()
+    expect_setup_blocked(page)
+    token = "private-test-token"
+    pending.pop().fulfill(json={"token": token})
+    expect(page.get_by_label(re.compile("private token"))).to_have_value(token)
+    expect(page.get_by_text(token)).to_have_count(0)
+    command += " --team 'https://localhost'"
+    expect(page.get_by_text(command, exact=True)).to_be_visible()
+    for action in ("install", "configure", "run"):
+        page.get_by_role("button", name=f"Copy {action}").click()
+    assert page.evaluate("window.copies") == [
+        "python -m pip install agentlens-collector",
+        command,
+        "agentlens-background run",
+    ]
+
+
+def test_collector_setup_paired_http(page):
+    page.route("**/api/me", team_viewer)
+    page.route("**/api/collector", lambda route: route.fulfill(json={"paired": True}))
+    open_setup(page, wait_for_action="Load latest report")
+    page.get_by_role("checkbox", name="Codex").check()
+    expect(page.get_by_text(re.compile("HTTPS"))).to_be_visible()
+    expect_setup_blocked(page)
+
+
+def test_collector_setup_viewer_failure(page):
+    page.route("**/api/me", lambda route: route.fulfill(status=503))
+    open_setup(page)
+    page.get_by_role("checkbox", name="Cursor").check()
+    expect(page.get_by_text("Couldn’t verify your account. Reload to try again.")).to_be_visible(
+        timeout=10000
+    )
+    expect_setup_blocked(page)

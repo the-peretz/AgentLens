@@ -1,13 +1,25 @@
 import { useEffect, useState } from "react";
-import { useViewer } from "../lib/viewer";
+import { useMe } from "../api/hooks";
+import { CollectorSetup } from "./CollectorSetup";
 import { Card } from "./ui/Card";
 
 type Device = { paired: boolean; updated_at?: string; expires_at?: string; report?: unknown; token?: string };
 const endpoint = "/api/collector";
 
-export function CollectorPanel({ show }: { show: (report?: unknown) => void }) {
-  const { demo, email } = useViewer();
-  const team = !demo && !!email;
+type PanelProps = { show: (report?: unknown) => void };
+
+export function CollectorPanel({ show }: PanelProps) {
+  const { data, isPending, isError } = useMe();
+  const email = !isError && !data?.demo ? data?.email : null;
+  const accountIssue = isPending ? "Checking your account…"
+    : isError ? "Couldn’t verify your account. Reload to try again."
+    : undefined;
+
+  // A device and its one-time token belong to a single team account.
+  return <DevicePanel key={email || ""} team={!!email} accountIssue={accountIssue} show={show} />;
+}
+
+function DevicePanel({ show, team, accountIssue }: PanelProps & { team: boolean; accountIssue?: string }) {
   const [device, setDevice] = useState<Device>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -23,7 +35,7 @@ export function CollectorPanel({ show }: { show: (report?: unknown) => void }) {
       .then(data => { if (!controller.signal.aborted) setDevice(data); })
       .catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
-  }, [team, email]);
+  }, [team]);
 
   async function manage(method: "POST" | "GET" | "DELETE") {
     if (method === "DELETE" && !confirm("Revoke this device and delete the synced report?")) return;
@@ -44,6 +56,12 @@ export function CollectorPanel({ show }: { show: (report?: unknown) => void }) {
     }
   }
 
+  const deviceIssue = busy ? "Wait for the device update to finish."
+    : team && error ? "Check your device status before configuring the collector."
+    : team && !device ? "Checking device status…"
+    : device?.paired && window.location.protocol !== "https:" ? "Open this dashboard over HTTPS to configure team sync."
+    : undefined;
+
   return <Card title="Background collection" actions={team && <button className="text-accent" disabled={busy || (!device && !error)}
     onClick={() => manage(device?.paired || !device ? "GET" : "POST")}>
     {device?.paired ? "Load latest report" : !device ? (error ? "Retry" : "Checking…") : "Pair device"}
@@ -52,12 +70,10 @@ export function CollectorPanel({ show }: { show: (report?: unknown) => void }) {
       {team && " Pair one device to upload daily counts by provider. Pairing lasts 90 days."}</p>
     <details open={!!device?.token} className="text-sm">
       <summary className="cursor-pointer text-accent">Collector setup</summary>
-      <p className="my-2">From your AgentLens checkout, keep only the sources you use. Add --cursor with a CSV path for Cursor.</p>
-      <pre className="overflow-auto rounded-md bg-card-alt p-3">python3 collector/background.py configure --claude ~/.claude/projects --codex ~/.codex/sessions{device?.paired && " --team " + window.location.origin}</pre>
+      <CollectorSetup blocked={accountIssue ?? deviceIssue} paired={!!device?.paired} />
       {device?.token && <label className="my-2 block">Paste this private token at the terminal prompt. It appears only once.
         <input readOnly className="block w-full rounded-md bg-card-alt p-2 font-mono" value={device.token} onFocus={e => e.target.select()} />
       </label>}
-      <p className="mt-2">Schedule <code>python3 collector/background.py run</code> hourly with cron using absolute paths. See collector/README.md.</p>
     </details>
     {device?.paired && <div className="flex flex-wrap justify-between gap-3 text-sm text-muted">
       <span>{device.updated_at ? "Last sync " + new Date(device.updated_at).toLocaleString() : "Waiting for first upload"}
