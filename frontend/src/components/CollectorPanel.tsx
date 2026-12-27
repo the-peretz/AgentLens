@@ -6,6 +6,10 @@ import { Card } from "./ui/Card";
 type Device = { paired: boolean; updated_at?: string; expires_at?: string; token?: string };
 const endpoint = "/api/collector";
 
+function nonBlank(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
 function deviceStatus(data: Partial<Device> | null): Device {
   if (typeof data?.paired !== "boolean") throw new Error("Invalid device status");
   return { paired: data.paired, updated_at: data.updated_at, expires_at: data.expires_at };
@@ -15,9 +19,11 @@ type PanelProps = { show: (report?: unknown) => void };
 
 export function CollectorPanel({ show }: PanelProps) {
   const { data, isPending, isError } = useMe();
-  const email = !isError && !data?.demo ? data?.email : null;
+  const validViewer = !isError && typeof data?.demo === "boolean"
+    && (data.email === null || nonBlank(data.email));
+  const email = validViewer && !data.demo ? data.email : null;
   const accountIssue = isPending ? "Checking your account…"
-    : isError ? "Couldn’t verify your account. Reload to try again."
+    : !validViewer ? "Couldn’t verify your account. Reload to try again."
     : undefined;
 
   // A device and its one-time token belong to a single team account.
@@ -53,6 +59,7 @@ function DevicePanel({ show, team, accountIssue }: PanelProps & { team: boolean;
       if (!response.ok) throw new Error();
       const data = await response.json();
       if (method === "POST") {
+        if (!nonBlank(data?.token)) throw new Error("Missing device token");
         setDevice({ paired: true, token: data.token, expires_at: data.expires_at });
       } else {
         const status = deviceStatus(data);

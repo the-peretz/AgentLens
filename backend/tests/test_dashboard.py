@@ -314,3 +314,32 @@ def test_collector_setup_ignores_tokens_outside_pairing(page):
     page.get_by_role("button", name="Revoke and delete").click()
     expect(page.get_by_role("button", name="Pair device")).to_be_visible()
     expect(token).to_have_count(0)
+
+
+@pytest.mark.parametrize("viewer", [{"email": None}, {"demo": False, "email": " "}])
+def test_collector_setup_invalid_viewer(page, viewer):
+    page.route("**/api/me", lambda route: route.fulfill(json=viewer))
+    open_setup(page)
+    page.get_by_role("checkbox", name="Codex").check()
+    expect(page.get_by_text("Couldn’t verify your account. Reload to try again.")).to_be_visible()
+    expect_setup_blocked(page)
+
+
+def test_collector_setup_anonymous_viewer(page):
+    page.route("**/api/me", lambda route: route.fulfill(json={"email": None, "demo": False}))
+    open_setup(page)
+    page.get_by_role("checkbox", name="Codex").check()
+    command = 'agentlens-background configure --codex "$HOME/.codex/sessions"'
+    expect(page.get_by_text(command, exact=True)).to_be_visible()
+
+
+def test_collector_setup_invalid_pair_response(page):
+    page.route("**/api/me", team_viewer)
+    page.route("**/api/collector", lambda route: route.fulfill(json={"paired": False}))
+    page.route("**/api/collector/pair", lambda route: route.fulfill(json={"token": " "}))
+    open_setup(page, "https://localhost", wait_for_action="Pair device")
+    page.get_by_role("checkbox", name="Codex").check()
+    page.get_by_role("button", name="Pair device").click()
+    expect(page.get_by_role("alert")).to_be_visible()
+    expect(page.get_by_label(re.compile("private token"))).to_have_count(0)
+    expect_setup_blocked(page)
