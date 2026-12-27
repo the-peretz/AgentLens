@@ -17,7 +17,7 @@
 - Modify `frontend/src/components/CollectorPanel.tsx` inside the setup disclosure and `frontend/src/pages/Personal.tsx` local JSON instructions.
 - Test in `backend/tests/test_dashboard.py` with the existing page fixture.
 
-- [ ] Add tests with the following core interaction. Check every source, empty selection, clipboard success and denial, and stub /api/me and /api/collector* in additional team cases for HTTPS pairing and HTTP blocking. Assert a fictional token is visible only in the separate input and absent from clipboard text.
+- [ ] Add tests with the following core interaction. Check every source, empty selection, clipboard success and denial, and stub /api/me and /api/collector* in additional team cases for HTTPS pairing and HTTP blocking. Hold the initial status and pair requests with Playwright routes, simulate failed status, and assert that neither configuration nor its copy button exists during these states, even if a previous device was unpaired. Assert a fictional token is visible only in the separate input and absent from clipboard text.
 
 ```python
 page.goto("http://localhost/personal")
@@ -27,7 +27,7 @@ expect(page.locator("pre").filter(has_text=" configure ")).to_contain_text('--co
 ```
 
 - [ ] Build with `npm --prefix frontend run build`, then in backend run `uv run --locked python -m pytest tests/test_dashboard.py -k collector_setup -q`. Expect the new controls to be missing.
-- [ ] Render labelled checkboxes initially unchecked. Derive configuration with the following logic. Pass null for loading, failed team status or paired HTTP, an empty string for local, and window.location.origin for paired HTTPS. Explain blocked states. Keep the token outside all command blocks. Show a Cursor path reminder and a warning that configure replaces settings.
+- [ ] Render labelled checkboxes initially unchecked. Derive configuration with the following logic. Pass null for viewer loading, pending team status, any busy operation, failed team status or paired HTTP, an empty string for local, and window.location.origin for paired HTTPS. Explain blocked states. Keep the token outside all command blocks. Show a Cursor path reminder and a warning that configure replaces settings.
 
 ```tsx
 const sources = [
