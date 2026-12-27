@@ -86,10 +86,12 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$(git rev-parse HEAD)" == "$REVISION" ]]
-          # Keep the original platform digest when completing a partial release.
-          if docker pull --platform "linux/$ARCH" "$IMAGE:$VERSION" &&
-             [[ "$(docker image inspect --platform "linux/$ARCH" --format '{{.Architecture}}' "$IMAGE:$VERSION")" == "$ARCH" ]]; then
-            [[ "$(docker image inspect --platform "linux/$ARCH" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:$VERSION")" == "$REVISION" ]]
+          # A single-platform tag works with both classic and containerd image stores.
+          platform="$IMAGE:$VERSION-$ARCH"
+          if docker pull --platform "linux/$ARCH" "$platform"; then
+            [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$platform")" == "linux/$ARCH" ]]
+            [[ "$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$platform")" == "$REVISION" ]]
+            docker tag "$platform" "$IMAGE:$VERSION"
             echo "REUSED=true" >> "$GITHUB_ENV"
           else
             docker build --platform "linux/$ARCH" --provenance=false \
@@ -98,8 +100,9 @@ jobs:
               --label org.opencontainers.image.licenses=Apache-2.0 \
               --tag "$IMAGE:$VERSION" .
           fi
-          [[ "$(docker image inspect --platform "linux/$ARCH" --format '{{.Os}}/{{.Architecture}}' "$IMAGE:$VERSION")" == "linux/$ARCH" ]]
+          [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE:$VERSION")" == "linux/$ARCH" ]]
       - name: Publish a single platform manifest
+        if: env.REUSED != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -107,7 +110,7 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
           docker tag "$IMAGE:$VERSION" "$IMAGE:$VERSION-$ARCH"
-          docker push --platform "linux/$ARCH" "$IMAGE:$VERSION-$ARCH"
+          docker push "$IMAGE:$VERSION-$ARCH"
       - name: Attach the portable image and checksum
         env:
           GH_TOKEN: ${{ github.token }}
@@ -118,13 +121,13 @@ jobs:
             assets="$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
             if grep -Fxq "$archive" <<< "$assets" && grep -Fxq "$archive.sha256" <<< "$assets"; then exit 0; fi
           fi
-          docker save --platform "linux/$ARCH" "$IMAGE:$VERSION" | gzip -1 > "$archive"
+          docker save "$IMAGE:$VERSION" | gzip -1 > "$archive"
           sha256sum "$archive" > "$archive.sha256"
           gh release upload "$VERSION" --repo "$GITHUB_REPOSITORY" "$archive" "$archive.sha256" --clobber
 
   index:
     needs: [release, publish]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     permissions:
       packages: write
