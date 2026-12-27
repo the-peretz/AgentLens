@@ -11,6 +11,7 @@
 <p align="center">
   <a href="https://the-peretz.github.io/AgentLens/">Interactive demo</a> ·
   <a href="https://the-peretz.github.io/AgentLens/walkthrough.mp4">Watch the 27-second tour</a> ·
+  <a href="https://pypi.org/project/agentlens-collector/">Collector on PyPI</a> ·
   <a href="#try-the-demo">Local demo</a> ·
   <a href="docs/self-hosting.md">Team setup</a> ·
   <a href="#screenshots">Screenshots</a> ·
@@ -27,11 +28,11 @@
 Use the [offline importer](collector/) to summarize selected Claude Code or Codex JSONL sessions and Cursor usage CSV files. Generate a private HTML report with Python 3.11 or newer, or open its JSON output under **Activity → Personal usage** in an existing dashboard.
 
 ```sh
-python -m pip install ./collector
+python -m pip install agentlens-collector
 agentlens-collector --claude /path/to/session.jsonl --out agentlens-report.html
 ```
 
-Run these commands from a checkout in a virtual environment. The [collector guide](collector/README.md) also covers direct use without installation.
+Run these commands in a virtual environment and replace the example path with your own session file. The [collector guide](collector/README.md) also covers direct use without installation.
 
 For [automatic background collection](collector/README.md#automatic-background-collection), select your session folders and schedule an hourly scan. Reports stay on the device by default. Pair a device in **Personal usage** to sync daily totals to your own team account. Cursor requires a refreshed usage CSV.
 
