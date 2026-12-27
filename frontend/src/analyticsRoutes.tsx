@@ -7,6 +7,7 @@ import { Overview } from "./pages/Overview";
 import { Impact } from "./pages/Impact";
 import { Mcp } from "./pages/Mcp";
 import { McpDetail } from "./pages/McpDetail";
+import { PullRequests } from "./pages/PullRequests";
 import { PullRequestDetail } from "./pages/PullRequestDetail";
 import { RepoDetail } from "./pages/RepoDetail";
 import { Repos } from "./pages/Repos";
@@ -41,6 +42,7 @@ export const analyticsRoutes: RouteObject[] = [
   { path: "subagents/users/:email", element: <SubagentUser /> },
   { path: "repos", element: <Repos /> },
   { path: "repos/:repo", element: <RepoDetail /> },
+  { path: "pull-requests", element: <PullRequests /> },
   { path: "pull-requests/:prUrl", element: <PullRequestDetail /> },
   { path: "tickets", element: <Tickets /> },
   { path: "tickets/:key", element: <TicketDetail /> },

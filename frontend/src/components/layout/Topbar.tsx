@@ -24,6 +24,7 @@ function rangeControlForPath(pathname: string): RangeControl {
     pathname === "/repos" ||
     pathname.startsWith("/repos/") ||
     pathname === "/impact" ||
+    pathname === "/pull-requests" ||
     pathname === "/tickets" ||
     pathname === "/mcp-health" ||
     pathname === "/cowork" ||

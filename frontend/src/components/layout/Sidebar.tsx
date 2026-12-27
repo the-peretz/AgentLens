@@ -117,7 +117,7 @@ const NAV_GROUPS: NavGroup[] = [
         groupAware: true,
       },
       { label: "Repos & Context", href: "/repos", icon: GitBranch },
-      ...(publicTour ? [{ label: "Pull Requests", href: "/pull-requests", icon: GitPullRequest }] : []),
+      { label: "Pull Requests", href: "/pull-requests", icon: GitPullRequest },
       { label: "Impact", href: "/impact", icon: Target },
       { label: "Tickets", href: "/tickets", icon: Ticket, groupAware: true },
       { label: "MCP Health", href: "/mcp-health", icon: Plug },

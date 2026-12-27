@@ -343,3 +343,68 @@ def test_collector_setup_invalid_pair_response(page):
     expect(page.get_by_role("alert")).to_be_visible()
     expect(page.get_by_label(re.compile("private token"))).to_have_count(0)
     expect_setup_blocked(page)
+
+
+def open_pull_requests(page):
+    page.goto("http://localhost/")
+    page.get_by_role("navigation", name="Primary").get_by_role(
+        "link", name="Pull Requests", exact=True
+    ).click()
+    expect(page).to_have_url(re.compile(r"/pull-requests(?:\?|$)"))
+
+
+def test_pull_request_details(page):
+    open_pull_requests(page)
+    preset = page.get_by_role("button", name="7d", exact=True)
+    expect(preset).to_be_visible()
+    expect(page.get_by_text("Median cost", exact=True)).to_be_visible()
+    table = page.get_by_role("table", name="PRs Claude opened")
+    table.locator('a[href^="/pull-requests/"]').first.click()
+    expect(page.get_by_text("Tokens in / out", exact=True)).to_be_visible()
+    expect(preset).to_have_count(0)
+
+
+def test_pull_request_search_as_member(page, demo):
+    def limited_results(route):
+        data = demo.get(route.request.url).json()
+        data["pull_requests"] = data["pull_requests"][:2]
+        data["pull_requests"][0].update(
+            title="Improve pagination",
+            number=81234,
+            repo="sample/Portal",
+            user_email="reader@example.org",
+            github_login="portal-dev",
+            ticket_keys=["APP-512"],
+            cost_usd=983.76,
+        )
+        data["summary"]["prs"] = 42
+        route.fulfill(json=data)
+
+    page.route("**/api/me", team_viewer)
+    page.route("**/api/pull-requests?*", limited_results)
+    open_pull_requests(page)
+    search = page.get_by_role("searchbox", name="Search pull requests")
+    expect(search).to_be_visible()
+    expect(
+        page.get_by_text(
+            "Search covers the latest 2 of 42 pull requests. "
+            "Narrow the date range to see older results."
+        )
+    ).to_be_visible()
+    main = page.locator("main")
+    expect(main).not_to_contain_text(re.compile(r"cost|\$", re.I))
+    table = page.get_by_role("table", name="PRs Claude opened")
+    links = table.locator('a[href^="/pull-requests/"]')
+    for term in ("#81234", "  PAGIN  ", "app-512", "READER@", "SAMPLE/portal", "PORTAL-DEV"):
+        search.fill(term)
+        expect(links).to_have_text(["Improve pagination"])
+    count = main.get_by_role("status")
+    expect(count).to_have_text("1 of 2 pull requests")
+    search.fill("983.76")
+    expect(count).to_have_text("0 of 2 pull requests")
+    expect(page.get_by_text("No matching pull requests.")).to_be_visible()
+    expect(main.get_by_text("42", exact=True)).to_be_visible()
+    page.get_by_role("button", name="Clear search").click()
+    expect(search).to_have_value("")
+    expect(links).to_have_count(2)
+    expect(count).to_have_text("2 of 2 pull requests")

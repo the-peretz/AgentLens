@@ -8,13 +8,9 @@ import { Sidebar } from "../src/components/layout/Sidebar";
 import { ThemeToggle } from "../src/components/layout/ThemeToggle";
 import { PageHeaderProvider } from "../src/components/layout/PageHeaderContext";
 import { ViewerContext } from "../src/lib/viewer";
-import { usePageHeader, usePageTitle } from "../src/lib/usePageHeader";
+import { usePageHeader } from "../src/lib/usePageHeader";
 import { useDateRange } from "../src/lib/useDateRange";
 import { initTheme } from "../src/lib/theme";
-import { usePullRequests } from "../src/api/hooks";
-import { ClaudePrsQuery } from "../src/components/ClaudePrsQuery";
-import { ClaudePrsCard } from "../src/components/ClaudePrsCard";
-import { ClaudePrsImpactCard } from "../src/components/ClaudePrsImpactCard";
 import { period, windows } from "./offline";
 import "../src/styles/globals.css";
 import "./tour.css";
@@ -35,15 +31,6 @@ const tips: Record<string,string> = {
   "/repos": "Select a repository to explore its contributors and pull requests.",
 };
 
-function PullRequests() {
-  usePageTitle("Pull Requests");
-  const prs = usePullRequests(useDateRange());
-  return <ClaudePrsQuery query={prs}>{data => <div className="pr-list">
-    <ClaudePrsImpactCard data={data} />
-    <ClaudePrsCard rows={data.pull_requests} trackingSince={data.tracking_since} showAuthor showRepo />
-  </div>}</ClaudePrsQuery>;
-}
-
 function Tour() {
   const location = useLocation();
   const {pathname} = location;
@@ -53,7 +40,6 @@ function Tour() {
   const player = useRef<HTMLDialogElement>(null);
   const [open,setOpen] = useState(false);
   const content = useRoutes([...analyticsRoutes,
-    {path:"/pull-requests",element:<PullRequests />},
     {path:"*",element:<Navigate to="/" replace />},
   ]);
   useEffect(() => {

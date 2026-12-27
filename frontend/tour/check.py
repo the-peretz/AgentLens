@@ -75,6 +75,14 @@ with sync_playwright() as pw:
             expect(workspace).to_contain_text(content)
             assert not page.locator("input[type=password],input[type=file]").count()
 
+        visit("Pull Requests")
+        search = workspace.get_by_role("searchbox", name="Search pull requests")
+        search.fill("no-such-pull-request")
+        expect(workspace).to_contain_text("No matching pull requests.")
+        workspace.get_by_role("button", name="Clear search").click()
+        expect(search).to_have_value("")
+        expect(workspace.get_by_role("table", name="PRs Claude opened")).to_be_visible()
+
         for section, detail in {
             "tickets": "Last activity",
             "sessions": "Duration",
