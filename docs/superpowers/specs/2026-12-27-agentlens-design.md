@@ -1,6 +1,6 @@
 # AgentLens open-source migration design
 
-December 27, 2026 · Proposed for written review
+December 27, 2026 · Approved for local implementation
 
 AgentLens lets developers and teams run AI coding analytics on their own infrastructure. A fork should work without access to the original organization, its network, cloud accounts or telemetry vendors.
 
