@@ -9,6 +9,8 @@
 </p>
 
 <p align="center">
+  <a href="https://the-peretz.github.io/AgentLens/">Interactive demo</a> ·
+  <a href="https://the-peretz.github.io/AgentLens/walkthrough.mp4">Watch the 27-second tour</a> ·
   <a href="#try-the-demo">Local demo</a> ·
   <a href="docs/self-hosting.md">Team setup</a> ·
   <a href="#screenshots">Screenshots</a> ·
@@ -17,6 +19,8 @@
 </p>
 
 [![AgentLens overview showing synthetic usage, costs, API errors, model rankings and skills](docs/images/overview.png)](docs/images/overview.png)
+
+[Explore the public dashboard](https://the-peretz.github.io/AgentLens/) with 30 days of fictional data. Choose a group, switch between costs by model and user, open a skill flow or inspect MCP server latency. The public tour runs in your browser and requires no credentials. For all pages, including Security and Connections, run the local demo.
 
 ## Personal usage without Docker
 
@@ -110,6 +114,10 @@ Follow the [deployment guide](docs/self-hosting.md) to configure the separate [t
 The [three-provider example](examples/multiprovider/) remains available separately. Its Codex and Cursor sessions are synthetic. Fleet analytics in the full application uses the Claude telemetry schema.
 
 Set [server-side retention](docs/self-hosting.md#server-side-retention) in Connections or through `RETENTION_DAYS`. Automatic deletion is off by default.
+
+## Tests and security checks
+
+The [dashboard test suite](backend/tests/README.md) exercises PostgreSQL migrations, sign-in boundaries, device pairing, retention and browser interactions. The [public tour](frontend/tour/README.md) has its own browser check. [Security CI](.github/workflows/security.yml) checks secret history, dependencies and source code. Scheduled and manual scans also inspect the published amd64 and ARM64 images.
 
 ## Deployment and community
 

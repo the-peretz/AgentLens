@@ -76,7 +76,7 @@ def session_detail(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     except CoralogixError:
-        log.warning("session spans degraded for %s: Coralogix unavailable", session_id)
+        log.warning("Session spans unavailable because Coralogix could not be reached")
         spans = []
         live_unavailable = True
 

@@ -27,6 +27,7 @@ jobs:
         run: |
           npm --prefix frontend ci --no-audit --no-fund
           npm --prefix frontend run build
+          npm --prefix frontend run build:tour
       - name: Install test dependencies
         working-directory: backend
         run: |
@@ -35,3 +36,6 @@ jobs:
       - name: Exercise migrations, team APIs and browser flows
         working-directory: backend
         run: uv run --locked python -m pytest -q --tb=short
+      - name: Check the public demo and video
+        working-directory: backend
+        run: uv run --locked python ../frontend/tour/check.py

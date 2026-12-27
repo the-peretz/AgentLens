@@ -1,0 +1,5 @@
+{
+  "extends":"../tsconfig.app.json",
+  "compilerOptions":{"resolveJsonModule":true},
+  "include":["main.tsx","offline.ts","../src/**/*.d.ts"]
+}
