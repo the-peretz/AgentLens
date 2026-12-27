@@ -8,13 +8,19 @@ on:
       - .dockerignore
       - .github/workflows/container.yml
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Published release to finish (leave blank for a build only)"
+        required: false
+        type: string
   release:
     types: [published]
 permissions:
   contents: read
+
 jobs:
   build:
-    if: github.event_name != 'release'
+    if: github.event_name != 'release' && !inputs.release_tag
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -22,44 +28,121 @@ jobs:
         with:
           persist-credentials: false
       - run: docker build --tag agentlens:local .
-  publish:
-    if: github.event_name == 'release'
+
+  release:
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag && github.ref_name == github.event.repository.default_branch)
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      revision: ${{ steps.resolve.outputs.revision }}
+      image: ${{ steps.resolve.outputs.image }}
+    steps:
+      - id: resolve
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ github.event.release.tag_name || inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]]
+          [[ "$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION" --jq .draft)" == false ]]
+          revision="$(gh api "repos/$GITHUB_REPOSITORY/commits/$VERSION" --jq .sha)"
+          [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+          if [[ "$GITHUB_EVENT_NAME" == release ]]; then
+            [[ "$revision" == "$GITHUB_SHA" ]]
+          fi
+          {
+            echo "version=$VERSION"
+            echo "revision=$revision"
+            echo "image=ghcr.io/${GITHUB_REPOSITORY,,}"
+          } >> "$GITHUB_OUTPUT"
+
+  publish:
+    needs: release
+    strategy:
+      max-parallel: 1
+      matrix:
+        include:
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+          - arch: amd64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 25
     permissions:
       contents: write
       packages: write
+    env:
+      VERSION: ${{ needs.release.outputs.version }}
+      REVISION: ${{ needs.release.outputs.revision }}
+      IMAGE: ${{ needs.release.outputs.image }}
+      ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ needs.release.outputs.revision }}
           persist-credentials: false
-      - name: Build the released commit
-        env:
-          VERSION: ${{ github.event.release.tag_name }}
+      - name: Build or reuse the released platform
         run: |
-          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[A-Za-z0-9.-]+)?$ ]] || exit 1
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          docker build --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
-            --label org.opencontainers.image.licenses=Apache-2.0 \
-            --tag "$image:$VERSION" --tag "$image:sha-$GITHUB_SHA" .
-          echo "IMAGE=$image" >> "$GITHUB_ENV"
-      - name: Publish version and revision
+          set -euo pipefail
+          [[ "$(git rev-parse HEAD)" == "$REVISION" ]]
+          # Keep the original platform digest when completing a partial release.
+          if docker pull --platform "linux/$ARCH" "$IMAGE:$VERSION" &&
+             [[ "$(docker image inspect --format '{{.Architecture}}' "$IMAGE:$VERSION")" == "$ARCH" ]]; then
+            [[ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:$VERSION")" == "$REVISION" ]]
+            echo "REUSED=true" >> "$GITHUB_ENV"
+          else
+            docker build --platform "linux/$ARCH" --provenance=false \
+              --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$REVISION" \
+              --label org.opencontainers.image.licenses=Apache-2.0 \
+              --tag "$IMAGE:$VERSION" .
+          fi
+          [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE:$VERSION")" == "linux/$ARCH" ]]
+      - name: Publish a single platform manifest
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ github.event.release.tag_name }}
         run: |
+          set -euo pipefail
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           trap 'docker logout ghcr.io' EXIT
-          docker push "$IMAGE:sha-$GITHUB_SHA"
-          docker push "$IMAGE:$VERSION"
-      - name: Attach the Linux amd64 image and checksum to the release
+          docker tag "$IMAGE:$VERSION" "$IMAGE:$VERSION-$ARCH"
+          docker push --platform "linux/$ARCH" "$IMAGE:$VERSION-$ARCH"
+      - name: Attach the portable image and checksum
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ github.event.release.tag_name }}
         run: |
-          set -eo pipefail
-          archive="agentlens-$VERSION-linux-amd64.tar.gz"
-          docker save "$IMAGE:$VERSION" | gzip -1 > "$archive"
+          set -euo pipefail
+          archive="agentlens-$VERSION-linux-$ARCH.tar.gz"
+          if [[ "${REUSED:-}" == true ]]; then
+            assets="$(gh release view "$VERSION" --json assets --jq '.assets[].name')"
+            if grep -Fxq "$archive" <<< "$assets" && grep -Fxq "$archive.sha256" <<< "$assets"; then exit 0; fi
+          fi
+          docker save --platform "linux/$ARCH" "$IMAGE:$VERSION" | gzip -1 > "$archive"
           sha256sum "$archive" > "$archive.sha256"
           gh release upload "$VERSION" "$archive" "$archive.sha256" --clobber
+
+  index:
+    needs: [release, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      packages: write
+      contents: read
+    steps:
+      - name: Publish and verify both architectures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.release.outputs.version }}
+          REVISION: ${{ needs.release.outputs.revision }}
+          IMAGE: ${{ needs.release.outputs.image }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          docker buildx imagetools create --tag "$IMAGE:$VERSION" --tag "$IMAGE:sha-$REVISION" \
+            "$IMAGE:$VERSION-amd64" "$IMAGE:$VERSION-arm64"
+          for tag in "$VERSION" "sha-$REVISION"; do
+            docker buildx imagetools inspect --raw "$IMAGE:$tag" |
+              jq -e '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]'
+          done
