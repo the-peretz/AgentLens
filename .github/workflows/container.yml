@@ -31,7 +31,7 @@ jobs:
 
   release:
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.release_tag && github.ref_name == github.event.repository.default_branch)
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
     outputs:
       version: ${{ steps.resolve.outputs.version }}
@@ -88,8 +88,8 @@ jobs:
           [[ "$(git rev-parse HEAD)" == "$REVISION" ]]
           # Keep the original platform digest when completing a partial release.
           if docker pull --platform "linux/$ARCH" "$IMAGE:$VERSION" &&
-             [[ "$(docker image inspect --format '{{.Architecture}}' "$IMAGE:$VERSION")" == "$ARCH" ]]; then
-            [[ "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:$VERSION")" == "$REVISION" ]]
+             [[ "$(docker image inspect --platform "linux/$ARCH" --format '{{.Architecture}}' "$IMAGE:$VERSION")" == "$ARCH" ]]; then
+            [[ "$(docker image inspect --platform "linux/$ARCH" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$IMAGE:$VERSION")" == "$REVISION" ]]
             echo "REUSED=true" >> "$GITHUB_ENV"
           else
             docker build --platform "linux/$ARCH" --provenance=false \
@@ -98,7 +98,7 @@ jobs:
               --label org.opencontainers.image.licenses=Apache-2.0 \
               --tag "$IMAGE:$VERSION" .
           fi
-          [[ "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$IMAGE:$VERSION")" == "linux/$ARCH" ]]
+          [[ "$(docker image inspect --platform "linux/$ARCH" --format '{{.Os}}/{{.Architecture}}' "$IMAGE:$VERSION")" == "linux/$ARCH" ]]
       - name: Publish a single platform manifest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,12 +115,12 @@ jobs:
           set -euo pipefail
           archive="agentlens-$VERSION-linux-$ARCH.tar.gz"
           if [[ "${REUSED:-}" == true ]]; then
-            assets="$(gh release view "$VERSION" --json assets --jq '.assets[].name')"
+            assets="$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
             if grep -Fxq "$archive" <<< "$assets" && grep -Fxq "$archive.sha256" <<< "$assets"; then exit 0; fi
           fi
           docker save --platform "linux/$ARCH" "$IMAGE:$VERSION" | gzip -1 > "$archive"
           sha256sum "$archive" > "$archive.sha256"
-          gh release upload "$VERSION" "$archive" "$archive.sha256" --clobber
+          gh release upload "$VERSION" --repo "$GITHUB_REPOSITORY" "$archive" "$archive.sha256" --clobber
 
   index:
     needs: [release, publish]
