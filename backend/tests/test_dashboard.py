@@ -316,7 +316,9 @@ def test_collector_setup_ignores_tokens_outside_pairing(page):
     expect(token).to_have_count(0)
 
 
-@pytest.mark.parametrize("viewer", [{"email": None}, {"demo": False, "email": " "}])
+@pytest.mark.parametrize(
+    "viewer", [{"email": None}, {"demo": False, "email": " "}, {"demo": False, "email": 42}]
+)
 def test_collector_setup_invalid_viewer(page, viewer):
     page.route("**/api/me", lambda route: route.fulfill(json=viewer))
     open_setup(page)
