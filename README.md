@@ -34,7 +34,15 @@ agentlens-collector --claude /path/to/session.jsonl --out agentlens-report.html
 
 Run these commands in a virtual environment and replace the example path with your own session file. The [collector guide](collector/README.md) also covers direct use without installation.
 
-For [automatic background collection](collector/README.md#automatic-background-collection), select your session folders and schedule an hourly scan. Reports stay on the device by default. Pair a device in **Personal usage** to sync daily totals to your own team account. Cursor requires a refreshed usage CSV.
+For [automatic background collection](collector/README.md#automatic-background-collection) on macOS or Linux, open **Activity → Personal usage → Collector setup**. Choose your sources, then copy the install, configure and run commands into your terminal. Adjust the example paths before running configure. It replaces earlier settings.
+
+Open `~/.config/agentlens/report.json` on the same page to view your results. Reports stay on the device by default. For team sync, pair a device before copying the configure command. Enter the token only at the terminal prompt. You can schedule hourly scans with cron. Cursor requires a refreshed usage CSV.
+
+<details>
+<summary>Preview collector setup</summary>
+
+![Personal usage setup with copyable commands for Claude Code, Codex and Cursor](docs/images/collector-setup.png)
+</details>
 
 ## Try the demo
 
@@ -75,7 +83,7 @@ docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pul
 | Overview | Filter by date and group, compare daily cost, tokens, API errors and adoption |
 | Users and sessions | Explore individual activity, session timelines, models, Desktop usage and exports |
 | Skills and subagents | Inspect skill success, duration, tokens, costs and flow graphs. Compare subagents by type and user |
-| Repositories and impact | Trace activity across repositories, context files, pull requests, Jira tickets and code changes |
+| Repositories and impact | Search pull requests by number, title, repository, author or ticket and trace the sessions behind each change |
 | Findings and Security | Review trends, identity mismatches, tool activity, command families and MCP usage |
 | MCP | Inspect server connections, failures and disconnects. Connect an MCP client to 15 analytics tools |
 | Administration | Upload membership and spending snapshots, see seat adoption, overlapping seats and extra usage |
