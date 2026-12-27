@@ -1,27 +1,52 @@
-# AgentLens
+<h1 align="center">
+  <img src="docs/images/agentlens.svg" width="48" alt=""><br>
+  AgentLens
+</h1>
 
-Explore AI coding sessions in a local dashboard with synthetic data. This demo runs on Docker Compose. It needs no provider accounts, API keys or telemetry services.
+<p align="center">
+  <strong>A self-hosted dashboard for AI coding sessions</strong><br>
+  Compare Claude Code, Codex and Cursor usage with six synthetic sessions.
+</p>
+
+<p align="center">
+  <a href="#quickstart">Run locally</a> ·
+  <a href="docs/images/mobile.png">Mobile preview</a> ·
+  <a href="https://github.com/the-peretz/AgentLens/fork">Fork on GitHub</a> ·
+  <a href="LICENSE">Apache 2.0</a>
+</p>
+
+[![AgentLens dashboard showing daily sessions, usage by provider and session history. Four of six sessions report a total of 600 input tokens.](docs/images/dashboard.png)](docs/images/dashboard.png)
+
+## Explore the dashboard
+
+- **Compare usage.** Switch between provider and model to see session counts and known input tokens.
+- **Check coverage.** The two sample Cursor sessions have no token counts. AgentLens marks them as unavailable and shows how many sessions contribute to the total.
+- **Inspect a session.** Filter to January 5, 2026 UTC and select `codex-1` to see its model, start time and input tokens.
+
+<details>
+<summary>See the dashboard on mobile</summary>
+<p align="center">
+  <img src="docs/images/mobile.png" width="320" alt="Mobile layout with filters, daily activity, provider totals and session history stacked vertically">
+</p>
+</details>
 
 ## Quickstart
 
-Install Docker with Compose v2, start Docker and run these commands from the repository root.
+Run the demo with Docker Compose v2. No provider accounts or API keys are required.
 
 ```sh
+git clone https://github.com/the-peretz/AgentLens.git
+cd AgentLens
 docker compose up -d
-docker compose ps -a
 ```
 
-The initial build downloads images and dependencies. The credentials service writes a random PostgreSQL password to a named volume on first use and exits successfully. The API runs migrations and seeds the demo on first initialization. Once the API is healthy, open [AgentLens](http://localhost:3000) and check [service health](http://localhost:3000/health). If startup fails, inspect `docker compose logs api db credentials`. After changing code, rebuild with `docker compose up -d --build`.
+Open [AgentLens](http://localhost:3000) once the [API is healthy](http://localhost:3000/health). The first build downloads dependencies and loads the sample data.
 
-The API and dashboard share a loopback port. PostgreSQL has no published port. This unauthenticated demo is for local use only. Personal and Team modes, real data collection, imports and provider actions are unavailable. The dashboard only requests local data.
-
-## Explore the sample
-
-Six fictional sessions start on January 4–7, 2026 UTC. Claude Code and Codex each have two sessions with 100 and 200 input tokens per session respectively. Cursor has two sessions with unavailable counts. Expect **600 known input tokens across four of six sessions**.
-
-Filter by provider or inclusive UTC start dates. Selecting January 5 alone returns one Codex and one Cursor session. Switch Usage to Model or select a session ID to inspect it. Missing counts stay unavailable and contribute nothing to known totals.
+> **Local demo only.** This version has no sign-in and binds to the loopback interface. Keep it off public networks. Personal and Team modes, real data collection and imports are unavailable.
 
 ## Manage the demo
+
+Run `docker compose ps -a` to check startup. The credentials service generates a PostgreSQL password on first use and then exits successfully. The database has no published port. If startup fails, inspect `docker compose logs api db credentials`. After changing code, rebuild with `docker compose up -d --build`.
 
 Repeat the seed safely with `docker compose exec api python app.py seed`. To replace only demo records with the original samples, run `docker compose exec api python app.py reset`. Refresh the dashboard after either command.
 
