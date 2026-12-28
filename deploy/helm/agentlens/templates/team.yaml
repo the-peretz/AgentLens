@@ -87,6 +87,7 @@ spec:
             - '--skip-auth-route=^/scim/v2(/.*)?$'
             - '--skip-auth-route=POST=^/api/collector/snapshot$'
             - '--skip-auth-route=POST=^/api/ingest/(seats|extra-usage|budget)$'
+            - '--skip-auth-route=POST=^/api/ingest/otlp/v1/(logs|metrics|traces)$'
 ---
 apiVersion: v1
 kind: Service

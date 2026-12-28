@@ -30,3 +30,9 @@ uv run --locked python ../frontend/tour/check.py
 ```
 
 The demo check serves the static files inside Chromium's request handler. It needs no API, database or listening port.
+
+## Native telemetry
+
+From `backend`, run `uv run --locked python -m pytest -q tests/test_otlp.py tests/test_coverage.py tests/test_native_dashboard.py` after building the frontend. These tests submit synthetic OTLP requests to a team configuration through FastAPI TestClient. They check retries, authentication, privacy, deletion, role filtering, date boundaries and the resulting Overview and Telemetry Coverage pages. No live Claude account or SIEM is required.
+
+To regenerate the documentation screenshot from those fixtures, run `CAPTURE_COVERAGE=1 uv run --locked python -m pytest -q tests/test_native_dashboard.py`.

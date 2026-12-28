@@ -10,14 +10,15 @@ cli = argparse.ArgumentParser(description=__doc__)
 cli.add_argument("--scim", action="store_true", help="Generate a provisioning credential")
 cli.add_argument("--mcp", action="store_true", help="Generate a privileged MCP credential")
 cli.add_argument("--ingest", action="store_true", help="Generate an extension upload credential")
+cli.add_argument("--otlp", action="store_true", help="Generate a native telemetry credential")
 args = cli.parse_args()
 root = Path(__file__).resolve().parents[1]
 settings = (root / ".env.example").read_text().splitlines()
 values = {"COOKIE_SECRET": base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()}
-for option in ("scim", "mcp", "ingest"):
+for option in ("scim", "mcp", "ingest", "otlp"):
     if getattr(args, option):
         values[option.upper() + "_BEARER_TOKEN"] = secrets.token_hex(32)
-        if option != "ingest":
+        if option in {"scim", "mcp"}:
             values[option.upper() + "_ENABLED"] = "true"
 if args.mcp:
     values["MCP_OAUTH_ENCRYPTION_KEY"] = base64.urlsafe_b64encode(secrets.token_bytes(32)).decode()

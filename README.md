@@ -65,18 +65,24 @@ The demo binds to loopback and shows both administrator and security views. It i
 Run these commands from the repository root with the [current Compose override](compose.image.yml). Docker selects Linux ARM64 on Apple Silicon and Linux amd64 on Intel and AMD systems. Use the Compose files from the same release as the image. For team upgrades, read the [migration notes](docs/releases/v0.2.0.md#upgrading) first.
 
 ```sh
-docker pull ghcr.io/the-peretz/agentlens:v0.2.1
+docker pull ghcr.io/the-peretz/agentlens:v0.3.0
 docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build
 ```
 
-For offline image loading, download the archive and matching checksum from the [release assets](https://github.com/the-peretz/AgentLens/releases/tag/v0.2.1). Use `arm64` for Apple Silicon or `amd64` for Intel and AMD. Compose still needs the PostgreSQL and Python images.
+For offline image loading, download the archive and matching checksum from the [release assets](https://github.com/the-peretz/AgentLens/releases/tag/v0.3.0). Use `arm64` for Apple Silicon or `amd64` for Intel and AMD. Compose still needs the PostgreSQL and Python images.
 
 ```sh
 arch=arm64
-archive="agentlens-v0.2.1-linux-$arch.tar.gz"
+archive="agentlens-v0.3.0-linux-$arch.tar.gz"
 shasum -a 256 -c "$archive.sha256" && docker load -i "$archive"
 docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pull missing
 ```
+
+## Native OpenTelemetry
+
+[Connect Claude Code or the Agent SDK](docs/native-telemetry.md) using the official OTLP/HTTP exporters. Send logs, delta metrics and optional beta traces directly or through a collector. Open **Telemetry Coverage** to see which signals arrived and which features need additional data. The receiver is opt-in and the local demo stays read-only.
+
+![Telemetry Coverage in a team deployment with synthetic logs, metrics and traces](docs/images/telemetry-coverage.png)
 
 ## What you can explore
 

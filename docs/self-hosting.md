@@ -6,7 +6,7 @@ The team stack uses a dedicated PostgreSQL volume, a FastAPI service serving the
 
 1. Choose an HTTPS origin, for example `https://dashboard.example.org`. Route it through your TLS reverse proxy to `127.0.0.1:4180` on the Docker host. Preserve the original Host, path and query string. Remove client-provided identity headers including `X-Forwarded-Email` and `X-Auth-Request-Email`. Keep FastAPI port 8000 private to the shared API and login network namespace.
 2. Choose one provider below and create a confidential application for authorized team users. Register `https://dashboard.example.org/oauth2/callback` for browser login. Restrict app assignments at the IdP.
-3. For a new installation, open **Activity → Connections → Team sign-in** on your trusted local demo. Download the generated file, move it to the project root on the host as `team.env`, run `chmod 600 team.env` and remove any extra copies. This file contains plaintext secrets. Alternatively, run `python3 scripts/init-team.py` to create a private team.env and a random cookie secret. Optional flags `--mcp`, `--scim` and `--ingest` generate separate credentials and enable the requested endpoints. The helper refuses to overwrite an existing file. Enter your provider settings, client credentials, one permitted email domain, and the public HTTPS origin without a trailing slash. Replace every example domain. For manual rotation, generate a new cookie secret with `openssl rand -base64 32 | tr '+/' '-_'`. Keep the file private.
+3. For a new installation, open **Activity → Connections → Team sign-in** on your trusted local demo. Download the generated file, move it to the project root on the host as `team.env`, run `chmod 600 team.env` and remove any extra copies. This file contains plaintext secrets. Alternatively, run `python3 scripts/init-team.py` to create a private team.env and a random cookie secret. Optional flags `--mcp`, `--scim`, `--otlp` and `--ingest` generate separate credentials and enable the requested endpoints. The helper refuses to overwrite an existing file. Enter your provider settings, client credentials, one permitted email domain, and the public HTTPS origin without a trailing slash. Replace every example domain. For manual rotation, generate a new cookie secret with `openssl rand -base64 32 | tr '+/' '-_'`. Keep the file private.
 4. Configure the roles and selected integrations below. Start with `./scripts/team up -d --build`. The API applies migrations before serving requests. Check `./scripts/team ps -a` and `./scripts/team logs api login`. Open your HTTPS origin. Recreate both services together after changing identity settings.
 5. Back up PostgreSQL and the credentials volume before upgrades. Keep a separate backup of the MCP encryption key. Use `./scripts/team down` to stop without removing volumes. The team stack does not seed demo data.
 
@@ -52,7 +52,7 @@ Browser users can see fleet analytics. A group filter changes the displayed scop
 - `SECURITY_EMAILS` independently grants Security and its API. Set both lists for a person who needs both roles. Empty lists grant neither.
 - `SECURITY_INTERNAL_DOMAINS`, `SECURITY_INTERNAL_GITHUB_OWNERS`, `SECURITY_ALLOWED_EXTERNAL_EMAILS` and `SECURITY_KNOWN_ORG_IDS` define the organization's boundaries for posture findings. Use comma-separated values.
 - The static MCP credential carries administrative data access, including scoped ad hoc DataPrime queries. Protect it as a privileged secret. It does not grant the browser Security role.
-- Use separate random values for MCP, SCIM and ingest. Generate each independently with `openssl rand -hex 32`. Enable only the endpoints you need.
+- Use separate random values for MCP, SCIM, OTLP and ingest. Generate each independently with `openssl rand -hex 32`. Enable only the endpoints you need.
 
 ### Security event history
 
@@ -84,7 +84,9 @@ For individual OAuth sign-in, keep the static token configured and enable `MCP_O
 
 ## Data and scheduled jobs
 
-AgentLens queries existing Coralogix data. It does not install hooks on employee devices. Set `CORALOGIX_QUERY_URL` for your region and supply a read-only `CORALOGIX_API_KEY` restricted to the intended dataset. Configure `CLAUDE_APPLICATION` for spans and `COWORK_APPLICATION` for Desktop logs. The [Claude Code queries](../backend/app/coralogix/queries.py), [Desktop queries](../backend/app/coralogix/cowork_queries.py) and [subagent queries](../backend/app/coralogix/subagent_queries.py) define the required fields. Session, skill, tool, repository and MCP events require matching producer instrumentation. See [available analytics](#available-analytics) for how AgentLens handles missing signals.
+[Send native Claude Code or Agent SDK telemetry](native-telemetry.md) to the optional OTLP/HTTP receiver for organization-wide activity. You can run it alongside your existing SIEM. The two sources stay separate. Native observations follow the configured UTC retention window.
+
+For detailed historical views, AgentLens queries existing Coralogix data. It does not install hooks on employee devices. Set `CORALOGIX_QUERY_URL` for your region and supply a read-only `CORALOGIX_API_KEY` restricted to the intended dataset. Configure `CLAUDE_APPLICATION` for spans and `COWORK_APPLICATION` for Desktop logs. The [Claude Code queries](../backend/app/coralogix/queries.py), [Desktop queries](../backend/app/coralogix/cowork_queries.py) and [subagent queries](../backend/app/coralogix/subagent_queries.py) define the required fields. Session, skill, tool, repository and MCP events require matching producer instrumentation. See [available analytics](#available-analytics) for how AgentLens handles missing signals.
 
 ```sh
 ./scripts/team exec -T api python -m app.rollup --backfill 30
@@ -100,6 +102,8 @@ On team deployments, AgentLens uses retained PostgreSQL records to decide which 
 - Skills, Desktop, subagents, PRs and MCP Health appear after the corresponding records arrive. Tickets require a recognized key on a PR or session branch. The MCP server works independently of MCP Health.
 - Overview hides unsupported sections even in saved views. The rollups store some missing numeric fields as zero. Overview requires a positive retained value for session counts, input and output tokens, API errors and admin billing. An all-zero history can therefore hide a metric until a nonzero event arrives.
 - Connections, personal reports, seat and usage imports, operational status and the security audit log remain accessible under their existing permissions. The synthetic demos show the full sample feature set.
+
+Dashboard downloads request measured columns where supported. Existing export API clients keep the default schema unless they supply `measured_only=true`. Role restrictions apply in both cases. The source for an optional value matters. For example, user-level cost totals alone cannot demonstrate the session-level cost behind a pull request.
 
 After a backfill or retention cleanup, allow up to a minute for the server cache to expire, then reload. Active tabs also check every five minutes. These display choices do not change API permissions.
 
