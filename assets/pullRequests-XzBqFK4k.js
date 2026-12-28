@@ -1,0 +1,1 @@
+import{ad as t}from"./index-ApnTNlR4.js";function r(e){return e.title||`#${e.number}`}const a="PR tracking hasn't started yet. PRs appear here once the Claude Code hook is on people's machines.";function o(e){return e===null?a:`No PRs Claude opened in this range. PR tracking started ${t(e)}.`}export{r as a,o as p};

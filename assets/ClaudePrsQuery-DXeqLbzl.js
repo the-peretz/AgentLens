@@ -1,0 +1,1 @@
+import{j as r,E as t,T as e}from"./index-ApnTNlR4.js";function n({query:a,children:s}){return a.data?r.jsx(r.Fragment,{children:s(a.data)}):a.isError?r.jsx(t,{label:"Couldn't load PRs",className:"py-6"}):r.jsx(e,{rows:3})}export{n as C};
