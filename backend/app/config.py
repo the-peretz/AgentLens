@@ -24,9 +24,9 @@ class Settings(BaseSettings):
     auth_provider: str = "oidc"
     github_org: str = ""
     oidc_email_domain: str = ""
-    extension_id: str = Field("", pattern=r"^([a-p]{32})?$")
-    claude_application: str = Field("claude-code", pattern=r"^[a-zA-Z0-9_.-]+$")
-    cowork_application: str = Field("cowork", pattern=r"^[a-zA-Z0-9_.-]+$")
+    extension_id: str = Field(default="", pattern=r"^([a-p]{32})?$")
+    claude_application: str = Field(default="claude-code", pattern=r"^[a-zA-Z0-9_.-]+$")
+    cowork_application: str = Field(default="cowork", pattern=r"^[a-zA-Z0-9_.-]+$")
     coralogix_api_key: str = ""
     coralogix_query_url: str = "https://api.eu1.coralogix.com/api/v1/dataprime/query"
     cache_ttl_live_seconds: int = 300

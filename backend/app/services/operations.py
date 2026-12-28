@@ -30,11 +30,11 @@ def operations_summary(db: Session, now: dt.datetime, limit: Decimal) -> dict:
     ).one()
 
     total = func.sum(cast(DailyUserStats.cost_usd, Numeric))
-    amount = db.scalar(
+    amount = db.execute(
         select(func.round(func.coalesce(total, 0), 2)).where(
             DailyUserStats.date >= first, DailyUserStats.date < today
         )
-    )
+    ).scalar_one()
     if not limit:
         level = "off"
     elif amount >= limit:
