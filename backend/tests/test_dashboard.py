@@ -584,3 +584,78 @@ def test_audit_demo(page, demo, database):
     expect(page.get_by_text("Recent security events", exact=True)).to_be_visible()
     expect(page.get_by_text("Organization-wide", exact=False).first).to_be_visible()
     expect(page.get_by_text("No security events yet.")).to_be_visible()
+
+
+def test_dashboard_view_layout_and_filters(page):
+    page.goto("http://localhost/?from=2026-02-01&to=2026-02-07&group=Platform")
+    customize = page.get_by_role("button", name="Customize")
+    customize.click(timeout=2500)
+    page.get_by_role("button", name="Move Today down").click()
+    page.get_by_role("checkbox", name="Charts").uncheck()
+    page.get_by_label("View name").fill("  Team review  ")
+    page.get_by_role("button", name="Save view").click()
+    page.reload()
+    customize.click()
+    sections = page.locator("[data-dashboard-section]")
+    expect(sections.first).to_have_attribute("data-dashboard-section", "operations")
+    expect(page.get_by_text("API errors", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Reset layout").click()
+    expect(sections.first).to_have_attribute("data-dashboard-section", "today")
+    expect(page.get_by_text("API errors", exact=True)).to_be_visible()
+
+    page.goto("http://localhost/?keep=1")
+    customize.click()
+    expect(sections.first).to_have_attribute("data-dashboard-section", "today")
+    page.get_by_role("button", name="Apply Team review").click()
+    expect(page.get_by_label("Group filter")).to_have_value("Platform")
+    assert parse_qs(urlsplit(page.url).query) == {
+        "from": ["2026-02-01"], "to": ["2026-02-07"], "group": ["Platform"], "keep": ["1"]
+    }
+    expect(sections.first).to_have_attribute("data-dashboard-section", "operations")
+    expect(page.get_by_text("API errors", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Delete Team review").click()
+    page.reload()
+    customize.click()
+    expect(page.get_by_role("button", name="Apply Team review")).to_have_count(0)
+
+
+def test_dashboard_view_validation_and_roles(page):
+    page.goto("http://localhost/?group=Platform")
+    customize = page.get_by_role("button", name="Customize")
+    customize.click(timeout=2500)
+    page.get_by_label("View name").fill("Original")
+    page.get_by_role("button", name="Save view").click()
+    key = "agentlens:dashboard:v1:demo:demo@example.org"
+    state = json.loads(page.evaluate("key => localStorage.getItem(key)", key))
+    state["views"][0]["group"] = "Former group"
+    state["views"].append(dict(state["views"][0], name="Invalid", to="2026-02-30"))
+    state["layout"] = {"order": ["unknown", "operations", "operations"], "hidden": 42}
+    page.evaluate("([key, data]) => localStorage.setItem(key, data)", [key, json.dumps(state)])
+    viewer = {"email": "demo@example.org", "demo": True, "is_admin": False}
+    page.route("**/api/me", lambda route: route.fulfill(json=viewer))
+    page.reload()
+    customize.click()
+    expect(page.locator("[data-dashboard-section]")).to_have_count(4)
+    expect(page.get_by_role("button", name="Apply Invalid")).to_have_count(0)
+    page.get_by_role("button", name="Apply Original").click()
+    expect(page.get_by_label("Group filter")).to_have_value("")
+    expect(page.get_by_text("Operations", exact=True)).to_have_count(0)
+    expect(page.get_by_label("Operations")).to_have_count(0)
+    expect(page.get_by_text("Cost today", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Cost trend", exact=True)).to_have_count(0)
+    for email, demo in [("other@example.org", True), ("demo@example.org", False)]:
+        viewer.update(email=email, demo=demo)
+        page.reload()
+        customize.click()
+        expect(page.get_by_role("button", name="Apply Original")).to_have_count(0)
+
+
+def test_dashboard_view_storage_denied(page):
+    page.add_init_script("""Object.defineProperty(window, "localStorage", {
+        get() { throw new DOMException("Blocked", "SecurityError"); }
+    })""")
+    page.goto("http://localhost/")
+    page.get_by_role("button", name="Customize").click(timeout=2500)
+    page.get_by_role("checkbox", name="Today").uncheck()
+    expect(page.get_by_text("Active users today", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Changes last until you leave Overview.")).to_be_visible()

@@ -13,6 +13,8 @@ import { Bars } from "../components/charts/Bars";
 import { chartColor } from "../components/charts/chartTheme";
 import { LiveBanner } from "../components/layout/LiveBanner";
 import { OperationsPanel } from "../components/OperationsPanel";
+import { DashboardViews } from "../components/DashboardViews";
+import { storageKey } from "../lib/dashboardViews";
 import { GroupFilter } from "../components/GroupFilter";
 import { useDateRange } from "../lib/useDateRange";
 import { useGroupFilter } from "../lib/useGroupFilter";
@@ -30,7 +32,9 @@ function daySpan(from: string, to: string): number {
 export function Overview() {
   usePageTitle("Overview");
 
-  const { isAdmin, demo } = useViewer();
+  const viewer = useViewer();
+  const { isAdmin, demo } = viewer;
+  const key = storageKey(viewer);
   const range = useDateRange();
   const days = daySpan(range.from, range.to);
   const { group } = useGroupFilter();
@@ -54,9 +58,10 @@ export function Overview() {
       : null;
 
   return (
-    <div className="flex w-full max-w-[1400px] flex-col gap-4">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex-1" />
+    <DashboardViews
+      key={key}
+      viewerKey={key}
+      filter={
         <div className="flex flex-col items-end gap-1">
           <GroupFilter matchedCount={matchedCount} />
           {matchedCount && (
@@ -66,192 +71,213 @@ export function Overview() {
             </span>
           )}
         </div>
-      </div>
-      <LiveBanner visible={todayDegraded} />
-      {group && (
-        <p className="text-[11.5px] text-faint">
-          "Today" figures are fleet-wide — not group-scoped.
-        </p>
-      )}
+      }
+    >
+      {{
+        today: (
+          <>
+            <LiveBanner visible={todayDegraded} />
+            {group && (
+              <p className="text-[11.5px] text-faint">
+                "Today" figures are fleet-wide — not group-scoped.
+              </p>
+            )}
 
-      {/* "Today" strip */}
-      {today.isLoading ? (
-        <StatTileRowSkeleton count={3} />
-      ) : (
-        <div className="grid grid-cols-3 gap-3">
-          <StatTile
-            label="Active users today"
-            value={todayDegraded ? "—" : (today.data?.active_users ?? "—")}
-            sub={
-              demo ? "Simulated activity" : today.data
-                ? `as of ${fmtRelative(today.data.as_of)} · live, ~5 min cache`
-                : undefined
+            {/* "Today" strip */}
+            {today.isLoading ? (
+              <StatTileRowSkeleton count={3} />
+            ) : (
+              <div className="grid grid-cols-3 gap-3">
+                <StatTile
+                  label="Active users today"
+                  value={
+                    todayDegraded ? "—" : (today.data?.active_users ?? "—")
+                  }
+                  sub={
+                    demo
+                      ? "Simulated activity"
+                      : today.data
+                        ? `as of ${fmtRelative(today.data.as_of)} · live, ~5 min cache`
+                        : undefined
+                  }
+                  live
+                  liveDegraded={todayDegraded}
+                />
+                <StatTile
+                  label="Sessions today"
+                  value={todayDegraded ? "—" : (today.data?.sessions ?? "—")}
+                  sub={
+                    demo
+                      ? "Simulated activity"
+                      : today.data
+                        ? `as of ${fmtRelative(today.data.as_of)} · live, ~5 min cache`
+                        : undefined
+                  }
+                  live
+                  liveDegraded={todayDegraded}
+                />
+                {isAdmin && (
+                  <StatTile
+                    label="Cost today"
+                    value={todayDegraded ? "—" : fmtUsd(today.data?.cost_usd)}
+                    sub={
+                      demo
+                        ? "Simulated activity"
+                        : today.data
+                          ? `as of ${fmtRelative(today.data.as_of)} · live, ~5 min cache`
+                          : undefined
+                    }
+                    live
+                    liveDegraded={todayDegraded}
+                  />
+                )}
+              </div>
+            )}
+          </>
+        ),
+        operations: isAdmin && <OperationsPanel />,
+
+        kpis: overview.isLoading ? (
+          <StatTileRowSkeleton count={isAdmin ? 8 : 7} />
+        ) : overview.isError || !overview.data ? (
+          <ErrorState
+            label={
+              overview.error instanceof ApiError &&
+              overview.error.status === 404
+                ? `Unknown group: ${group}`
+                : "Couldn't load KPI data"
             }
-            live
-            liveDegraded={todayDegraded}
           />
-          <StatTile
-            label="Sessions today"
-            value={todayDegraded ? "—" : (today.data?.sessions ?? "—")}
-            sub={
-              demo ? "Simulated activity" : today.data
-                ? `as of ${fmtRelative(today.data.as_of)} · live, ~5 min cache`
-                : undefined
-            }
-            live
-            liveDegraded={todayDegraded}
-          />
-          {isAdmin && (
-            <StatTile
-              label="Cost today"
-              value={todayDegraded ? "—" : fmtUsd(today.data?.cost_usd)}
-              sub={
-                demo ? "Simulated activity" : today.data
-                  ? `as of ${fmtRelative(today.data.as_of)} · live, ~5 min cache`
-                  : undefined
-              }
-              live
-              liveDegraded={todayDegraded}
-            />
-          )}
-        </div>
-      )}
+        ) : (
+          <OverviewKpiRow data={overview.data} days={days} isAdmin={isAdmin} />
+        ),
 
-      {isAdmin && <OperationsPanel />}
-
-      {/* KPI row */}
-      {overview.isLoading ? (
-        <StatTileRowSkeleton count={isAdmin ? 8 : 7} />
-      ) : overview.isError || !overview.data ? (
-        <ErrorState
-          label={
-            overview.error instanceof ApiError && overview.error.status === 404
-              ? `Unknown group: ${group}`
-              : "Couldn't load KPI data"
-          }
-        />
-      ) : (
-        <OverviewKpiRow data={overview.data} days={days} isAdmin={isAdmin} />
-      )}
-
-      {/* Hero charts */}
-      <div
-        className={
-          isAdmin ? "grid grid-cols-[3fr_2fr] gap-3" : "grid grid-cols-1 gap-3"
-        }
-      >
-        {isAdmin && (
-          <Card
-            title="Cost trend"
-            actions={
-              <span className="text-[11.5px] text-faint">daily spend, USD</span>
+        charts: (
+          <div
+            className={
+              isAdmin
+                ? "grid grid-cols-[3fr_2fr] gap-3"
+                : "grid grid-cols-1 gap-3"
             }
           >
-            {overview.isLoading ? (
-              <ChartSkeleton height={190} />
-            ) : overview.isError || !overview.data ? (
-              <ErrorState label="Couldn't load cost data" />
-            ) : overview.data.cost_trend.length === 0 ? (
-              <EmptyState label="No cost data in range" />
-            ) : (
-              <figure className="m-0">
-                <AreaTrend
-                  data={overview.data.cost_trend.map((p) => ({
-                    date: p.date,
-                    value: p.cost_usd,
-                  }))}
-                  formatValue={(n) => fmtUsd(n, { decimals: 0 })}
-                />
-                <ul className="sr-only" aria-label="Daily cost data">
-                  {overview.data.cost_trend.map((p) => (
-                    <li key={p.date}>
-                      {p.date}: {fmtUsd(p.cost_usd)}
-                    </li>
-                  ))}
-                </ul>
-              </figure>
+            {isAdmin && (
+              <Card
+                title="Cost trend"
+                actions={
+                  <span className="text-[11.5px] text-faint">
+                    daily spend, USD
+                  </span>
+                }
+              >
+                {overview.isLoading ? (
+                  <ChartSkeleton height={190} />
+                ) : overview.isError || !overview.data ? (
+                  <ErrorState label="Couldn't load cost data" />
+                ) : overview.data.cost_trend.length === 0 ? (
+                  <EmptyState label="No cost data in range" />
+                ) : (
+                  <figure className="m-0">
+                    <AreaTrend
+                      data={overview.data.cost_trend.map((p) => ({
+                        date: p.date,
+                        value: p.cost_usd,
+                      }))}
+                      formatValue={(n) => fmtUsd(n, { decimals: 0 })}
+                    />
+                    <ul className="sr-only" aria-label="Daily cost data">
+                      {overview.data.cost_trend.map((p) => (
+                        <li key={p.date}>
+                          {p.date}: {fmtUsd(p.cost_usd)}
+                        </li>
+                      ))}
+                    </ul>
+                  </figure>
+                )}
+              </Card>
             )}
-          </Card>
-        )}
-        <Card
-          title="API errors"
-          actions={<span className="text-[11.5px] text-faint">per day</span>}
-        >
-          {overview.isLoading ? (
-            <ChartSkeleton height={190} />
-          ) : overview.isError || !overview.data ? (
-            <ErrorState label="Couldn't load error data" />
-          ) : overview.data.error_trend.length === 0 ? (
-            <EmptyState label="No error data in range" />
-          ) : (
-            <figure className="m-0">
-              <Bars
-                data={overview.data.error_trend.map((p) => ({ ...p }))}
-                dataKey="api_errors"
-                colorForRow={(row, defaultColor) => {
-                  const v = row.api_errors as number;
-                  if (v >= 30) return "var(--red)";
-                  if (v >= 12) return "var(--amber)";
-                  return defaultColor;
-                }}
-              />
-              <ul className="sr-only" aria-label="Daily API error data">
-                {overview.data.error_trend.map((p) => (
-                  <li key={p.date}>
-                    {p.date}: {p.api_errors.toLocaleString()} errors
-                  </li>
-                ))}
-              </ul>
-            </figure>
-          )}
-        </Card>
-      </div>
-
-      {/* Bottom: top models / top skills */}
-      <div className="grid grid-cols-2 gap-3">
-        <Card
-          title="Top models"
-          actions={
-            <Link to="/usage" className="text-[11.5px] text-accent">
-              View usage →
-            </Link>
-          }
-        >
-          {overview.isLoading ? (
-            <ChartSkeleton height={140} />
-          ) : overview.isError || !overview.data ? (
-            <ErrorState label="Couldn't load model usage" />
-          ) : overview.data.top_models === undefined ? (
-            <EmptyState label="Not group-scoped — model usage is fleet-wide only" />
-          ) : overview.data.top_models.length === 0 ? (
-            <EmptyState label="No model usage in range" />
-          ) : (
-            <TopModelsList
-              models={overview.data.top_models}
-              isAdmin={isAdmin}
-            />
-          )}
-        </Card>
-        <Card
-          title="Top skills"
-          actions={
-            <Link to="/skills" className="text-[11.5px] text-accent">
-              All skills →
-            </Link>
-          }
-        >
-          {overview.isLoading ? (
-            <ChartSkeleton height={140} />
-          ) : overview.isError || !overview.data ? (
-            <ErrorState label="Couldn't load skill invocations" />
-          ) : overview.data.top_skills.length === 0 ? (
-            <EmptyState label="No skill invocations in range" />
-          ) : (
-            <TopSkillsList skills={overview.data.top_skills} />
-          )}
-        </Card>
-      </div>
-    </div>
+            <Card
+              title="API errors"
+              actions={
+                <span className="text-[11.5px] text-faint">per day</span>
+              }
+            >
+              {overview.isLoading ? (
+                <ChartSkeleton height={190} />
+              ) : overview.isError || !overview.data ? (
+                <ErrorState label="Couldn't load error data" />
+              ) : overview.data.error_trend.length === 0 ? (
+                <EmptyState label="No error data in range" />
+              ) : (
+                <figure className="m-0">
+                  <Bars
+                    data={overview.data.error_trend.map((p) => ({ ...p }))}
+                    dataKey="api_errors"
+                    colorForRow={(row, defaultColor) => {
+                      const v = row.api_errors as number;
+                      if (v >= 30) return "var(--red)";
+                      if (v >= 12) return "var(--amber)";
+                      return defaultColor;
+                    }}
+                  />
+                  <ul className="sr-only" aria-label="Daily API error data">
+                    {overview.data.error_trend.map((p) => (
+                      <li key={p.date}>
+                        {p.date}: {p.api_errors.toLocaleString()} errors
+                      </li>
+                    ))}
+                  </ul>
+                </figure>
+              )}
+            </Card>
+          </div>
+        ),
+        rankings: (
+          <div className="grid grid-cols-2 gap-3">
+            <Card
+              title="Top models"
+              actions={
+                <Link to="/usage" className="text-[11.5px] text-accent">
+                  View usage →
+                </Link>
+              }
+            >
+              {overview.isLoading ? (
+                <ChartSkeleton height={140} />
+              ) : overview.isError || !overview.data ? (
+                <ErrorState label="Couldn't load model usage" />
+              ) : overview.data.top_models === undefined ? (
+                <EmptyState label="Not group-scoped — model usage is fleet-wide only" />
+              ) : overview.data.top_models.length === 0 ? (
+                <EmptyState label="No model usage in range" />
+              ) : (
+                <TopModelsList
+                  models={overview.data.top_models}
+                  isAdmin={isAdmin}
+                />
+              )}
+            </Card>
+            <Card
+              title="Top skills"
+              actions={
+                <Link to="/skills" className="text-[11.5px] text-accent">
+                  All skills →
+                </Link>
+              }
+            >
+              {overview.isLoading ? (
+                <ChartSkeleton height={140} />
+              ) : overview.isError || !overview.data ? (
+                <ErrorState label="Couldn't load skill invocations" />
+              ) : overview.data.top_skills.length === 0 ? (
+                <EmptyState label="No skill invocations in range" />
+              ) : (
+                <TopSkillsList skills={overview.data.top_skills} />
+              )}
+            </Card>
+          </div>
+        ),
+      }}
+    </DashboardViews>
   );
 }
 

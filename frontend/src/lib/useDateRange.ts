@@ -32,8 +32,8 @@ function daysAgo(days: number, from: Date = today()): Date {
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 
-function isValidIsoDate(value: string | null): value is string {
-  if (!value || !ISO_DATE_RE.test(value)) return false;
+export function isValidIsoDate(value: unknown): value is string {
+  if (typeof value !== "string" || !ISO_DATE_RE.test(value)) return false;
   const year = Number(value.slice(0, 4));
   const month = Number(value.slice(5, 7));
   const day = Number(value.slice(8, 10));
