@@ -869,3 +869,11 @@ def test_partial_fields_pr_uses_session_models_only(page):
     page.goto("http://localhost/impact")
     expect(page.get_by_label("PRs Claude opened")).to_be_visible()
     expect(page.get_by_label("PR ROI scenario")).to_have_count(0)
+
+
+def test_partial_fields_export_demo(page):
+    page.goto("http://localhost/usage")
+    with page.expect_download() as download, page.expect_request("**/api/export/usage?*") as req:
+        page.get_by_role("button", name="Export CSV").click()
+    assert parse_qs(urlsplit(req.value.url).query)["measured_only"] == ["true"]
+    assert "cost_usd" in download.value.path().read_text().splitlines()[0]

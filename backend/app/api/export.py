@@ -10,6 +10,7 @@ from starlette.responses import StreamingResponse
 
 from app.api.deps import DateRange, DateRangeDep, OptionalDateRangeDep, get_db
 from app.auth import Principal, require_export_identity
+from app.config import get_settings
 from app.exporting import MEDIA_TYPES, Column, csv_stream, filename, json_stream
 from app.middleware import REDACT_KEY_PATTERN
 from app.services import analytics as analytics_svc
@@ -19,6 +20,7 @@ from app.services import sessions as sessions_svc
 from app.services import subagents as subagents_svc
 from app.services import usage as usage_svc
 from app.services import users as users_svc
+from app.services.telemetry import available_signals
 from app.viewer import admin_email_set
 
 log = logging.getLogger(__name__)
@@ -203,6 +205,33 @@ def _visible(columns: Sequence[Column], principal: Principal) -> Sequence[Column
     return [c for c in columns if not REDACT_KEY_PATTERN.search(c.key)]
 
 
+def _dashboard_columns(
+    columns: Sequence[Column], principal: Principal, db: Session, measured_only: bool, prefix: str
+) -> Sequence[Column]:
+    """Keep the public export schema stable unless a dashboard requests measured fields."""
+    visible = _visible(columns, principal)
+    if not measured_only or get_settings().agentlens_demo:
+        return visible
+    signals = set(available_signals(db, admin=_principal_is_admin(principal)))
+    measured = {
+        "cost_usd": prefix + "billing" in signals,
+        "tokens": prefix + "input" in signals or prefix + "output" in signals,
+        "input_tokens": prefix + "input" in signals,
+        "output_tokens": prefix + "output" in signals,
+        "cache_read_tokens": prefix + "cache-read" in signals,
+        "cache_creation_tokens": prefix + "cache-creation" in signals,
+    }
+    if columns is USER_COLUMNS:
+        measured.update(
+            sessions="session-counts" in signals,
+            prompts="prompts" in signals,
+            tool_calls="tool-calls" in signals,
+            api_errors="errors" in signals,
+            subagents="subagents" in signals,
+        )
+    return [column for column in visible if measured.get(column.key, True)]
+
+
 def _stream(
     rows: list[dict], columns: Sequence[Column], base: str, rng: DateRange, fmt: str
 ) -> StreamingResponse:
@@ -218,6 +247,7 @@ def _stream(
 @router.get("/users")
 def export_users(
     principal: _PrincipalDep,
+    measured_only: bool = False,
     rng: DateRange = DateRangeDep,
     format: Literal["csv", "json"] = "csv",
     sort: str = "cost_usd",
@@ -230,12 +260,14 @@ def export_users(
         payload = users_svc.list_users(db, since=rng.from_, until=rng.to, sort=sort, limit=None)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
-    return _stream(payload["users"], _visible(USER_COLUMNS, principal), "users", rng, format)
+    columns = _dashboard_columns(USER_COLUMNS, principal, db, measured_only, "")
+    return _stream(payload["users"], columns, "users", rng, format)
 
 
 @router.get("/sessions")
 def export_sessions(
     principal: _PrincipalDep,
+    measured_only: bool = False,
     rng: DateRange = DateRangeDep,
     format: Literal["csv", "json"] = "csv",
     user: str | None = None,
@@ -246,13 +278,14 @@ def export_sessions(
     payload = sessions_svc.list_sessions(
         db, since=rng.from_, until=rng.to, user=user, repo=repo, limit=None
     )
-    columns = _visible(SESSION_COLUMNS, principal)
+    columns = _dashboard_columns(SESSION_COLUMNS, principal, db, measured_only, "session-")
     return _stream(payload["sessions"], columns, "sessions", rng, format)
 
 
 @router.get("/usage")
 def export_usage(
     principal: _PrincipalDep,
+    measured_only: bool = False,
     rng: DateRange = DateRangeDep,
     format: Literal["csv", "json"] = "csv",
     group_by: Literal["model", "user"] = "model",
@@ -260,19 +293,23 @@ def export_usage(
 ) -> StreamingResponse:
     log.info("export usage by %s via %s", principal.subject, principal.via)
     payload = usage_svc.usage_series(db, since=rng.from_, until=rng.to, group_by=group_by)
-    return _stream(payload["series"], _visible(USAGE_COLUMNS, principal), "usage", rng, format)
+    prefix = "model-" if group_by == "model" else ""
+    columns = _dashboard_columns(USAGE_COLUMNS, principal, db, measured_only, prefix)
+    return _stream(payload["series"], columns, "usage", rng, format)
 
 
 @router.get("/skills")
 def export_skills(
     principal: _PrincipalDep,
+    measured_only: bool = False,
     rng: DateRange = DateRangeDep,
     format: Literal["csv", "json"] = "csv",
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     log.info("export skills by %s via %s", principal.subject, principal.via)
     payload = analytics_svc.skills(db, since=rng.from_, until=rng.to)
-    return _stream(payload["skills"], _visible(SKILL_COLUMNS, principal), "skills", rng, format)
+    columns = _dashboard_columns(SKILL_COLUMNS, principal, db, measured_only, "skill-")
+    return _stream(payload["skills"], columns, "skills", rng, format)
 
 
 @router.get("/repos")
@@ -343,6 +380,7 @@ def export_seats(
 @router.get("/pull-requests")
 def export_pull_requests(
     principal: _PrincipalDep,
+    measured_only: bool = False,
     rng: DateRange = DateRangeDep,
     format: Literal["csv", "json"] = "csv",
     user: str | None = None,
@@ -353,13 +391,14 @@ def export_pull_requests(
     payload = pull_requests_svc.list_prs(
         db, since=rng.from_, until=rng.to, user=user, repo=repo, limit=None
     )
-    columns = _visible(PR_COLUMNS, principal)
+    columns = _dashboard_columns(PR_COLUMNS, principal, db, measured_only, "session-model-")
     return _stream(payload["pull_requests"], columns, "pull-requests", rng, format)
 
 
 @router.get("/subagents")
 def export_subagents(
     principal: _PrincipalDep,
+    measured_only: bool = False,
     rng: DateRange = DateRangeDep,
     format: Literal["csv", "json"] = "csv",
     view: Literal["types", "users", "repos", "models"] = "types",
@@ -368,6 +407,8 @@ def export_subagents(
     log.info("export subagents by %s via %s", principal.subject, principal.via)
     payload = subagents_svc.subagent_overview(db, since=rng.from_, until=rng.to)
     key, columns = _SUBAGENT_VIEWS[view]
-    return _stream(
-        payload[key], _visible(columns, principal), f"subagents-{view}", rng, format
-    )
+    if view == "models":
+        columns = _dashboard_columns(columns, principal, db, measured_only, "subagent-")
+    else:
+        columns = _visible(columns, principal)
+    return _stream(payload[key], columns, f"subagents-{view}", rng, format)

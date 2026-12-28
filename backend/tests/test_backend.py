@@ -527,3 +527,31 @@ def test_partial_fields_are_independent_by_source_and_role(database):
             "session-output", "session-model-billing", "skill-billing", "model-billing",
             "model-input", "session-model-input", "output",
         } & admin
+
+
+def test_partial_fields_export(client, database):
+    date = dt.date(2026, 1, 1)
+    with Session(database) as db:
+        db.query(m.DailyUserStats).delete()
+        db.query(m.DailyModelStats).delete()
+        db.add(m.DailyUserStats(date=date, user_email="a@example.org", input_tokens=1))
+        db.add(m.DailyModelStats(date=date, model="test", output_tokens=2, cost_usd=1))
+        db.commit()
+
+    def export(path, viewer="admin", **params):
+        response = client.get(
+            f"/api/export/{path}", headers=identity(viewer),
+            params={"from": date, "to": date, **params},
+        )
+        assert response.status_code == 200
+        if params.get("format") == "json":
+            return set(response.json()[0])
+        return set(response.text.splitlines()[0].split(","))
+
+    assert {"input_tokens", "output_tokens", "cost_usd", "cache_read_tokens"} <= export("usage")
+    assert export("usage", measured_only=True) == {"date", "key", "output_tokens", "cost_usd"}
+    assert export("usage", "member", format="json", measured_only=True) == {
+        "date", "key", "output_tokens",
+    }
+    assert export("usage", group_by="user", measured_only=True) == {"date", "key", "input_tokens"}
+    assert export("users", measured_only=True) == {"user_email", "user_name", "last_seen", "tokens"}

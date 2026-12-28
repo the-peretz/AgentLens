@@ -108,7 +108,7 @@ export async function apiDownload(
   params?: Record<string, string | number | undefined>,
   filename?: string,
 ): Promise<void> {
-  const res = await fetch(buildUrl(path, params));
+  const res = await fetch(buildUrl(path, { ...params, measured_only: "true" }));
   if (!res.ok) {
     throw new ApiError(res.status, await extractDetail(res));
   }
