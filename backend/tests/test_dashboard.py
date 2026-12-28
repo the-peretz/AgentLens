@@ -822,3 +822,50 @@ def test_coverage_rollup_sources(page):
     expect(main).to_contain_text("Skill activations")
     expect(main).to_contain_text("Agent tool calls")
     expect(main).not_to_contain_text("Connect a collector")
+
+
+@pytest.mark.parametrize("admin", [True, False])
+def test_partial_fields_usage(page, admin):
+    coverage_fixture(page, admin=admin, custom=[
+        "models", "model-output", "users", "input", "billing",
+    ])
+    page.goto("http://localhost/usage")
+    expect(page.get_by_text("Token breakdown per day")).to_be_visible()
+    expect(page.get_by_test_id("usage-legend-output_tokens")).to_be_visible()
+    expect(page.get_by_test_id("usage-legend-input_tokens")).to_have_count(0)
+    expect(page.get_by_text("Cache-hit ratio")).to_have_count(0)
+    expect(page.get_by_text("Cost per day by model")).to_have_count(0)
+    page.get_by_role("button", name="By user").click()
+    expect(page.get_by_test_id("usage-legend-input_tokens")).to_be_visible()
+    expect(page.get_by_test_id("usage-legend-output_tokens")).to_have_count(0)
+    expect(page.get_by_text("Cost per day by user")).to_have_count(int(admin))
+
+
+def test_partial_fields_session_and_skill(page):
+    coverage_fixture(page, admin=True, custom=["sessions", "skills", "billing", "input"])
+    page.goto("http://localhost/skills")
+    expect(page.get_by_text("Invocations", exact=True).first).to_be_visible()
+    expect(page.get_by_text("Tokens (approx)", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Cost (approx)", exact=True)).to_have_count(0)
+    page.goto("http://localhost/sessions")
+    expect(page.get_by_text("Started", exact=True).first).to_be_visible()
+    expect(page.locator("main")).not_to_contain_text(re.compile(r"cost|tokens|\$", re.I))
+    expect(page.locator('a[href^="/users/"]')).to_have_count(0)
+
+
+def test_partial_fields_pr_uses_session_models_only(page):
+    coverage_fixture(page, admin=True, custom=[
+        "pull-requests", "sessions", "session-billing", "session-model-input",
+    ])
+    page.goto("http://localhost/pull-requests")
+    table = page.get_by_role("table", name="PRs Claude opened")
+    expect(table).to_be_visible()
+    expect(page.locator("main")).not_to_contain_text(re.compile(r"cost|\$", re.I))
+    for path in ("users", "repos", "tickets"):
+        expect(table.locator(f'a[href^="/{path}/"]')).to_have_count(0)
+    table.locator('a[href^="/pull-requests/"]').first.click()
+    expect(page.get_by_text("Input tokens", exact=True)).to_be_visible()
+    expect(page.locator("main")).not_to_contain_text(re.compile(r"cost|\$|tokens in / out", re.I))
+    page.goto("http://localhost/impact")
+    expect(page.get_by_label("PRs Claude opened")).to_be_visible()
+    expect(page.get_by_label("PR ROI scenario")).to_have_count(0)

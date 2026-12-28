@@ -1,5 +1,7 @@
+import { TelemetryLink } from "../components/TelemetryLink";
+import { useTelemetry } from "../lib/telemetry";
 import { useState } from "react";
-import { Link, useLocation, useParams } from "react-router";
+import { useLocation, useParams } from "react-router";
 import { ApiError } from "../api/client";
 import { useSkillDetail, useSkillFlow, useSkills } from "../api/hooks";
 import type { SkillDetailResponse } from "../api/types";
@@ -83,7 +85,7 @@ function TopUsers({
       {data.map((user) => {
         const name = displayEmailLocalPart(user.user_email);
         return (
-          <Link
+          <TelemetryLink
             key={user.user_email}
             to={{
               pathname: `/users/${encodeURIComponent(user.user_email)}`,
@@ -102,7 +104,7 @@ function TopUsers({
             <span className="w-11 text-right tabular-nums text-muted">
               {user.invocations.toLocaleString()}
             </span>
-          </Link>
+          </TelemetryLink>
         );
       })}
     </div>
@@ -115,7 +117,10 @@ export function SkillDetail() {
   const range = useDateRange();
   const detail = useSkillDetail(name, range);
   const skills = useSkills(range);
+  const { has } = useTelemetry();
   const { isAdmin } = useViewer();
+  const showTokens = has("skill-input") || has("skill-output");
+  const showCost = isAdmin && has("skill-billing");
   const [flowFor, setFlowFor] = useState<string | null>(null);
   const showFlow = flowFor === name;
   const flow = useSkillFlow(name, range, { enabled: showFlow });
@@ -135,18 +140,18 @@ export function SkillDetail() {
 
   return (
     <div className="flex w-full max-w-[1200px] flex-col gap-3.5">
-      <Link
+      <TelemetryLink
         to={{ pathname: "/skills", search: location.search }}
         className="inline-flex w-fit items-center gap-1 text-[12px] text-faint hover:text-accent"
       >
         ← Skills
-      </Link>
+      </TelemetryLink>
 
       {summary && (
         <div
           className={[
             "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3",
-            isAdmin ? "xl:grid-cols-6" : "xl:grid-cols-5",
+            showCost ? "xl:grid-cols-6" : "xl:grid-cols-5",
           ].join(" ")}
         >
           <StatTile
@@ -167,12 +172,12 @@ export function SkillDetail() {
             label="Avg duration"
             value={fmtDurationMs(summary.avg_duration_ms)}
           />
-          <StatTile
+          {showTokens && <StatTile
             label="Tokens (approx)"
             value={fmtTokens(summary.tokens)}
             sub="turns the skill ran in"
-          />
-          {isAdmin && (
+          />}
+          {showCost && (
             <StatTile
               label="Cost (approx)"
               value={fmtUsd(summary.cost_usd)}

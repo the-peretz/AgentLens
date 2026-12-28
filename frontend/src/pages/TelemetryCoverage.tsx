@@ -16,7 +16,7 @@ export function TelemetryCoverage() {
   if (!data) return <p role="status">Checking telemetry coverage…</p>;
 
   const custom = data.custom_signals.filter(key =>
-    (isAdmin || key !== "billing") && (isSecurity || !key.startsWith("security-"))
+    (isAdmin || !key.endsWith("billing")) && (isSecurity || !key.startsWith("security-"))
   );
   return (
     <div className="flex w-full max-w-[1400px] flex-col gap-4 text-xs">

@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useSkills } from "../api/hooks";
 import type { SkillSummary } from "../api/types";
@@ -146,7 +147,10 @@ export function Skills() {
   const location = useLocation();
   const navigate = useNavigate();
   const skills = useSkills(range);
+  const { has } = useTelemetry();
   const { isAdmin } = useViewer();
+  const showTokens = has("skill-input") || has("skill-output");
+  const showCost = isAdmin && has("skill-billing");
   usePageTitle(
     "Skills",
     skills.data ? `${skills.data.skills.length} skills` : undefined,
@@ -181,7 +185,7 @@ export function Skills() {
     <div className="flex w-full max-w-[1300px] flex-col gap-3.5">
       <DataTable
         columns={skillColumns(location.search).filter(
-          (c) => isAdmin || c.key !== "cost_usd",
+          (c) => (showCost || c.key !== "cost_usd") && (showTokens || c.key !== "tokens"),
         )}
         rows={skills.data.skills}
         defaultSort={{ key: "invocations", direction: "desc" }}

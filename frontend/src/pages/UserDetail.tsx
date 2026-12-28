@@ -400,12 +400,12 @@ export function UserDetail() {
   const location = useLocation();
   const range = useDateRange();
   const detail = useUserDetail(email, range);
-  const users = useUsers(range, "cost_usd");
   const models = useUserModels(email, range);
   const pullRequests = usePullRequests(range, { user: email });
   const viewer = useViewer();
   const { has } = useTelemetry();
   const isAdmin = viewer.isAdmin && has("billing");
+  const users = useUsers(range, isAdmin ? "cost_usd" : "sessions");
   const listUser = users.data?.users.find(
     (user) => user.user_email.toLowerCase() === email.toLowerCase(),
   );

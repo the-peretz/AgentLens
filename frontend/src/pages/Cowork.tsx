@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import {
   useCoworkHooks,
   useCoworkMcp,
@@ -555,7 +556,11 @@ export function Cowork() {
   const hooks = useCoworkHooks(range);
   const plugins = useCoworkPlugins(range);
   const mcp = useCoworkMcp(range);
+  const { has } = useTelemetry();
   const { isAdmin } = useViewer();
+  const showModelCost = isAdmin && has("desktop-model-billing");
+  const showMcpCost = isAdmin && has("desktop-mcp-billing");
+  const showCost = isAdmin && has("desktop-billing");
 
   return (
     <div className="flex w-full max-w-[1300px] flex-col gap-3.5">
@@ -573,10 +578,10 @@ export function Cowork() {
         <div
           className={[
             "grid gap-3",
-            isAdmin ? "grid-cols-4" : "grid-cols-3",
+            showCost ? "grid-cols-4" : "grid-cols-3",
           ].join(" ")}
         >
-          {isAdmin && (
+          {showCost && (
             <StatTile
               label="Cost"
               value={fmtUsd(overview.data.totals.cost_usd)}
@@ -590,19 +595,22 @@ export function Cowork() {
             label="Users"
             value={formatNumber(overview.data.totals.users)}
           />
-          <StatTile
+          {(has("desktop-input") || has("desktop-output")) && <StatTile
             label="Tokens"
             value={fmtTokens(
               overview.data.totals.input_tokens +
                 overview.data.totals.output_tokens,
             )}
-            sub={`${fmtTokens(overview.data.totals.input_tokens)} in · ${fmtTokens(overview.data.totals.output_tokens)} out`}
-          />
+            sub={[
+              has("desktop-input") && `${fmtTokens(overview.data.totals.input_tokens)} in`,
+              has("desktop-output") && `${fmtTokens(overview.data.totals.output_tokens)} out`,
+            ].filter(Boolean).join(" · ")}
+          />}
         </div>
       )}
 
       {/* Cost trend chart */}
-      {isAdmin && (
+      {showCost && (
         <Card
           title="Cost trend"
           actions={
@@ -647,11 +655,11 @@ export function Cowork() {
           <DataTable
             ariaLabel="Cowork users"
             columns={usersColumns().filter(
-              (c) => isAdmin || c.key !== "cost_usd",
+              (c) => showCost || c.key !== "cost_usd",
             )}
             rows={users.data}
             defaultSort={{
-              key: isAdmin ? "cost_usd" : "requests",
+              key: showCost ? "cost_usd" : "requests",
               direction: "desc",
             }}
             searchKeys={["user_email"]}
@@ -675,11 +683,11 @@ export function Cowork() {
           <DataTable
             ariaLabel="Cowork models"
             columns={modelsColumns().filter(
-              (c) => isAdmin || c.key !== "cost_usd",
+              (c) => showModelCost || c.key !== "cost_usd",
             )}
             rows={models.data}
             defaultSort={{
-              key: isAdmin ? "cost_usd" : "requests",
+              key: showModelCost ? "cost_usd" : "requests",
               direction: "desc",
             }}
             searchKeys={["model"]}
@@ -782,11 +790,11 @@ export function Cowork() {
             <DataTable
               ariaLabel="Cowork MCP tools"
               columns={mcpToolsColumns().filter(
-                (c) => isAdmin || c.key !== "cost_usd",
+                (c) => showMcpCost || c.key !== "cost_usd",
               )}
               rows={mcp.data.tools}
               defaultSort={{
-                key: isAdmin ? "cost_usd" : "calls",
+                key: showMcpCost ? "cost_usd" : "calls",
                 direction: "desc",
               }}
               searchKeys={["server_name", "tool_name"]}

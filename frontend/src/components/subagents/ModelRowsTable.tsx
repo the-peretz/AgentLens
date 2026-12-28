@@ -1,3 +1,5 @@
+import { useTelemetry } from "../../lib/telemetry";
+import { useViewer } from "../../lib/viewer";
 import { useLocation } from "react-router";
 import type { SubagentAttribution } from "../../api/types";
 import { fmtPct, fmtUsd } from "../../lib/format";
@@ -39,7 +41,9 @@ export function ModelRowsTable({
   const { search } = useLocation();
   const showType = rows.some((r) => r.subagent_type !== undefined);
   const showShare = rows.some((r) => r.share !== undefined);
-  const showCost = rows.some((r) => r.cost_usd != null);
+  const { isAdmin } = useViewer();
+  const { has } = useTelemetry();
+  const showCost = isAdmin && has("subagent-billing") && rows.some((r) => r.cost_usd != null);
 
   const columns: Column<ModelRow>[] = [];
   if (showType) {

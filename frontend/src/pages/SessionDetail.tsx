@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { Link, useLocation, useParams } from "react-router";
 import { useState } from "react";
 import {
@@ -314,7 +315,10 @@ export function SessionDetail() {
   const { id = "" } = useParams();
   const location = useLocation();
   const detail = useSessionDetail(id);
+  const { has } = useTelemetry();
   const { isAdmin } = useViewer();
+  const showTokens = has("session-input") || has("session-output");
+  const showCost = isAdmin && has("session-billing");
   usePageTitle(
     detail.data?.summary ? displayName(detail.data.summary) : "Session detail",
   );
@@ -382,11 +386,11 @@ export function SessionDetail() {
               label="Tool calls"
               value={summary.tool_calls.toLocaleString()}
             />
-            <InlineTotal
+            {showTokens && <InlineTotal
               label="Tokens"
               value={fmtTokens(summary.input_tokens + summary.output_tokens)}
-            />
-            {isAdmin && (
+            />}
+            {showCost && (
               <InlineTotal label="Cost" value={fmtUsd(summary.cost_usd)} />
             )}
             <InlineTotal
@@ -398,7 +402,7 @@ export function SessionDetail() {
         </Card>
       )}
       {spans.length > 0 ? (
-        <Timeline spans={spans} showCost={isAdmin} />
+        <Timeline spans={spans} showCost={showCost} />
       ) : liveUnavailable ? (
         <EmptyState label="No live spans returned" />
       ) : (

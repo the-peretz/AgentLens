@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { Link, useLocation } from "react-router";
 import type { PullRequestsResponse } from "../api/types";
 import { fmtUsd } from "../lib/format";
@@ -13,9 +14,11 @@ const TOP_SHOWN = 5;
 /** Impact-page summary: PR / session / cost tiles, plus (admin only) the five costliest PRs. */
 export function ClaudePrsImpactCard({ data }: { data: PullRequestsResponse }) {
   const { search } = useLocation();
+  const { has } = useTelemetry();
   const { isAdmin } = useViewer();
+  const showCost = isAdmin && has("session-model-billing");
   const { summary, tracking_since } = data;
-  const top = isAdmin ? (data.top_by_cost ?? []).slice(0, TOP_SHOWN) : [];
+  const top = showCost ? (data.top_by_cost ?? []).slice(0, TOP_SHOWN) : [];
 
   return (
     <section aria-label="PRs Claude opened">
@@ -27,7 +30,7 @@ export function ClaudePrsImpactCard({ data }: { data: PullRequestsResponse }) {
             <div
               className={[
                 "grid grid-cols-2 gap-3",
-                isAdmin ? "xl:grid-cols-4" : "xl:grid-cols-2",
+                showCost ? "xl:grid-cols-4" : "xl:grid-cols-2",
               ].join(" ")}
             >
               <StatTile label="PRs" value={summary.prs.toLocaleString()} />
@@ -35,7 +38,7 @@ export function ClaudePrsImpactCard({ data }: { data: PullRequestsResponse }) {
                 label="Sessions"
                 value={summary.sessions.toLocaleString()}
               />
-              {isAdmin && (
+              {showCost && (
                 <>
                   <StatTile
                     label="Total cost"

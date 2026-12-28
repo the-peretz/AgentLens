@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import { ApiError, apiDownload } from "../api/client";
@@ -249,15 +250,18 @@ export function Sessions() {
         }
       : null;
 
+  const { has } = useTelemetry();
   const { isAdmin } = useViewer();
+  const showTokens = has("session-input") || has("session-output");
+  const showCost = isAdmin && has("session-billing");
   const query = tab === "recent" ? recent : history;
   const data = query.data;
   const degraded = tab === "recent" && Boolean(recent.data?.live_unavailable);
   const columns = sessionColumns(location.search, degraded).filter(
-    (c) => isAdmin || c.key !== "cost_usd",
+    (c) => (showCost || c.key !== "cost_usd") && (showTokens || c.key !== "tokens"),
   );
 
-  const tokensLabel =
+  const tokensLabel = !showTokens ? null :
     tab === "history"
       ? history.data
         ? `${fmtTokens(history.data.total_tokens)} tokens in range`

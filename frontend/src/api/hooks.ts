@@ -115,6 +115,7 @@ export function useTelemetryCoverage({ from, to }: Range) {
   const { email, isAdmin, isSecurity, isLoading } = useViewer();
   return useQuery({
     enabled: import.meta.env.MODE !== "tour" && !isLoading && !!email,
+    refetchInterval: 300_000,
     queryKey: ["telemetry-coverage", email, isAdmin, isSecurity, from, to],
     queryFn: () => apiGet<TelemetryCoverageResponse>("/api/telemetry/coverage", { from, to }),
     retry: useNoRetryOn4xx(),
@@ -207,7 +208,9 @@ export function useUserDetail(email: string, range: Range) {
 
 
 export function useModelMix(range: Range) {
+  const { has } = useTelemetry();
   return useQuery({
+    enabled: has("user-models"),
     queryKey: ["model-mix", range.from, range.to],
     queryFn: () =>
       apiGet<ModelMixResponse>("/api/model-usage/mix", {

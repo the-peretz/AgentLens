@@ -1,5 +1,6 @@
+import { TelemetryLink } from "../components/TelemetryLink";
 import { useTelemetry } from "../lib/telemetry";
-import { Link, useLocation, useNavigate } from "react-router";
+import { useLocation, useNavigate } from "react-router";
 import { useImpact, usePullRequests } from "../api/hooks";
 import type { ImpactResponse, ImpactUserRow } from "../api/types";
 import { ClaudePrsImpactCard } from "../components/ClaudePrsImpactCard";
@@ -46,7 +47,7 @@ function impactColumns(search: string): Column<ImpactUserRow>[] {
       exportValue: (user) => user.user_email,
       render: (user) => {
         return (
-          <Link
+          <TelemetryLink
             to={{
               pathname: `/users/${encodeURIComponent(user.user_email)}`,
               search,
@@ -59,7 +60,7 @@ function impactColumns(search: string): Column<ImpactUserRow>[] {
             <span className="truncate font-medium text-primary">
               {emailLocalPart(user.user_email)}
             </span>
-          </Link>
+          </TelemetryLink>
         );
       },
     },
@@ -233,16 +234,17 @@ export function Impact() {
   const location = useLocation();
   const navigate = useNavigate();
   const { has } = useTelemetry();
+  const showCost = isAdmin && has("session-model-billing");
   const impact = useImpact(range);
   const pullRequests = usePullRequests(range);
   usePageTitle("Impact");
 
-  const prsCard = (
+  const prsCard = has("pull-requests") && (
     <ClaudePrsQuery query={pullRequests}>
       {(data) => (
         <>
           <ClaudePrsImpactCard data={data} />
-          {isAdmin && <PrReturn summary={data.summary} />}
+          {showCost && <PrReturn summary={data.summary} />}
         </>
       )}
     </ClaudePrsQuery>
@@ -327,11 +329,11 @@ export function Impact() {
             exportName="impact"
             pageSize={25}
             rowKey={(user) => user.user_email}
-            onRowClick={(user) =>
+            onRowClick={has("users") ? (user) =>
               navigate({
                 pathname: `/users/${encodeURIComponent(user.user_email)}`,
                 search: location.search,
-              })
+              }) : undefined
             }
             rowKeyboardNavigation={false}
             emptyLabel="No user impact matches your search"

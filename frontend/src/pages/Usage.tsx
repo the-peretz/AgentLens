@@ -46,11 +46,13 @@ interface UsageSummary {
 }
 
 const tokenFields = [
-  ["input_tokens", "Input"],
-  ["output_tokens", "Output"],
-  ["cache_read_tokens", "Cache read"],
-  ["cache_creation_tokens", "Cache creation"],
+  ["input_tokens", "Input", "input"],
+  ["output_tokens", "Output", "output"],
+  ["cache_read_tokens", "Cache read", "cache-read"],
+  ["cache_creation_tokens", "Cache creation", "cache-creation"],
 ] as const;
+
+type TokenField = (typeof tokenFields)[number];
 
 /** Cache read is green (`c4`); cache creation is orange (`c3`) per the Usage design. */
 const tokenPaletteIndices = [0, 1, 3, 2] as const;
@@ -149,8 +151,8 @@ function GroupToggle({
   groupBy: UsageGroupBy;
   onChange: (group: UsageGroupBy) => void;
 }) {
-  const { has } = useTelemetry();
-  if (!has("models") || !(has("input") || has("output") || has("billing"))) return null;
+  const { hasUsage } = useTelemetry();
+  if (!hasUsage("model-") || !hasUsage("")) return null;
   return (
     <div
       role="group"
@@ -303,9 +305,11 @@ function StackedCostChart({
 }
 
 function StackedTokenChart({
+  fields,
   data,
   theme,
 }: {
+  fields: TokenField[];
   data: DailyUsage[];
   theme: ChartTheme;
 }) {
@@ -331,7 +335,7 @@ function StackedTokenChart({
             {...tooltipStyle(theme)}
             formatter={(value: number) => fmtTokens(value)}
           />
-          {tokenFields.map(([field, label], index) => (
+          {fields.map(([field, label], index) => (
             <Bar
               key={field}
               dataKey={field}
@@ -353,20 +357,18 @@ function DailyUsageAccessibleTable({
   data,
   keys,
   id,
-  isAdmin,
+  fields,
 }: {
+  fields: TokenField[];
   data: DailyUsage[];
   keys: string[];
   id: string;
-  isAdmin: boolean;
 }) {
   return (
     <div id={id} className="sr-only">
       <table aria-label="Daily usage chart data">
         <caption>
-          {isAdmin
-            ? "Daily usage values represented in the cost and token charts"
-            : "Daily usage values represented in the token chart"}
+          Daily usage values represented in the charts
         </caption>
         <thead>
           <tr>
@@ -376,7 +378,7 @@ function DailyUsageAccessibleTable({
                 {key}
               </th>
             ))}
-            {tokenFields.map(([, label]) => (
+            {fields.map(([, label]) => (
               <th key={label} scope="col">
                 {label}
               </th>
@@ -397,7 +399,7 @@ function DailyUsageAccessibleTable({
                   </td>
                 );
               })}
-              {tokenFields.map(([field]) => (
+              {fields.map(([field]) => (
                 <td key={field}>{fmtTokens(day[field] as number)}</td>
               ))}
             </tr>
@@ -409,6 +411,7 @@ function DailyUsageAccessibleTable({
 }
 
 function summaryColumns(
+  fields: TokenField[],
   groupLabel: string,
   keyColors: Map<string, string>,
 ): Column<UsageSummary>[] {
@@ -440,7 +443,7 @@ function summaryColumns(
         </span>
       ),
     },
-    ...tokenFields.map(([field, label]) => ({
+    ...fields.map(([field, label]) => ({
       key: field,
       header: label,
       width: "112px",
@@ -467,10 +470,12 @@ export function Usage() {
   usePageTitle("Usage");
   const { isAdmin } = useViewer();
   const range = useDateRange();
-  const { has } = useTelemetry();
+  const { has, hasUsage } = useTelemetry();
   const [selected, setGroupBy] = useState<UsageGroupBy>("model");
-  const byUser = has("input") || has("output") || has("billing");
-  const groupBy = !has("models") ? "user" : !byUser ? "model" : selected;
+  const groupBy = !hasUsage("model-") ? "user" : !hasUsage("") ? "model" : selected;
+  const prefix = groupBy === "model" ? "model-" : "";
+  const showCost = isAdmin && has(prefix + "billing");
+  const fields = tokenFields.filter(([, , signal]) => has(prefix + signal));
   const [hiddenCostKeys, setHiddenCostKeys] = useState<Set<string>>(
     () => new Set(),
   );
@@ -545,7 +550,7 @@ export function Usage() {
     color: keyColors.get(key)!,
     visible: !hiddenCostKeys.has(key),
   }));
-  const tokenLegend = tokenFields.map(([field, label], index) => ({
+  const tokenLegend = fields.map(([field, label], index) => ({
     label,
     color: theme.palette[tokenPaletteIndices[index] % theme.palette.length]!,
     paletteIndex: tokenPaletteIndices[index],
@@ -569,7 +574,7 @@ export function Usage() {
         {/* Inline pill, not a StatTile: Usage.dc.html:52-57 specifies a
             single-row `display:flex;align-items:center;gap:12px` band, not the
             stacked label/value/sub of the shared tile. */}
-        <div className="flex items-center gap-3 rounded-card border border-hairline bg-card px-4 py-2.5">
+        {has(prefix + "input") && has(prefix + "cache-read") && <div className="flex items-center gap-3 rounded-card border border-hairline bg-card px-4 py-2.5">
           <span className="text-[11px] text-faint">Cache-hit ratio</span>
           <span className="text-[18px] font-semibold text-success tabular-nums">
             {fmtPct(cacheHitRatio)}
@@ -577,7 +582,7 @@ export function Usage() {
           <span className="text-[10.5px] text-faint">
             cache_read ÷ (input + cache_read)
           </span>
-        </div>
+        </div>}
       </div>
 
       {usage.isRefetchError && (
@@ -589,7 +594,7 @@ export function Usage() {
         </div>
       )}
 
-      {isAdmin && (
+      {showCost && (
         <Card
           title={`Cost per day by ${groupLabel.toLowerCase()}`}
           actions={<CostLegend entries={costLegend} onToggle={toggleCostKey} />}
@@ -603,22 +608,22 @@ export function Usage() {
         </Card>
       )}
 
-      <Card
+      {fields.length > 0 && <Card
         title="Token breakdown per day"
         actions={<ChartLegend entries={tokenLegend} />}
       >
-        <StackedTokenChart data={aggregates.dailyRows} theme={theme} />
-      </Card>
+        <StackedTokenChart fields={fields} data={aggregates.dailyRows} theme={theme} />
+      </Card>}
 
       <DataTable
-        columns={summaryColumns(groupLabel, keyColors).filter(
-          (c) => isAdmin || c.key !== "cost_usd",
+        columns={summaryColumns(fields, groupLabel, keyColors).filter(
+          (c) => showCost || (c.key !== "cost_usd" && c.key !== "trend"),
         )}
         rows={aggregates.summaryRows}
         defaultSort={
-          isAdmin
+          showCost
             ? { key: "cost_usd", direction: "desc" }
-            : { key: "input_tokens", direction: "desc" }
+            : { key: fields[0]?.[0] ?? "key", direction: "desc" }
         }
         rowKey={(row) => row.key}
         exportName={`usage-by-${groupBy}`}
@@ -633,9 +638,9 @@ export function Usage() {
       />
       <DailyUsageAccessibleTable
         data={aggregates.dailyRows}
-        keys={isAdmin ? visibleCostKeys : []}
+        keys={showCost ? visibleCostKeys : []}
         id="usage-daily-data"
-        isAdmin={isAdmin}
+        fields={fields}
       />
     </div>
   );

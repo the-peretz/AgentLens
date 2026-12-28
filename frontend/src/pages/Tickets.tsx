@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ApiError } from "../api/client";
@@ -116,7 +117,9 @@ export function Tickets() {
 function TicketsBody() {
   const range = useDateRange();
   const { group } = useGroupFilter();
+  const { has } = useTelemetry();
   const { isAdmin } = useViewer();
+  const showCost = isAdmin && has("session-model-billing");
   const location = useLocation();
   const navigate = useNavigate();
 
@@ -139,7 +142,7 @@ function TicketsBody() {
     {
       user: settled.user || undefined,
       repo: settled.repo || undefined,
-      sort: isAdmin ? "cost_usd" : "last_activity_at",
+      sort: showCost ? "cost_usd" : "last_activity_at",
     },
     group ?? undefined,
   );
@@ -242,7 +245,7 @@ function TicketsBody() {
           value={summary.tickets.toLocaleString()}
           sub="with Claude work in range"
         />
-        {isAdmin ? (
+        {showCost ? (
           <>
             <StatTile
               label="Cost"
@@ -290,10 +293,10 @@ function TicketsBody() {
       ) : (
         <DataTable
           ariaLabel="Tickets"
-          columns={columns(isAdmin)}
+          columns={columns(showCost)}
           rows={rows}
           defaultSort={
-            isAdmin
+            showCost
               ? { key: "cost_usd", direction: "desc" }
               : { key: "last_activity_at", direction: "desc" }
           }

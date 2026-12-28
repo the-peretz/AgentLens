@@ -185,6 +185,7 @@ export function RepoDetail() {
   const pullRequests = usePullRequests(range, { repo });
   const { isAdmin } = useViewer();
   const { has } = useTelemetry();
+  const showCost = isAdmin && has("session-billing");
   usePageTitle(repo || "Repo detail");
 
   if (detail.isLoading && !detail.data) return <ChartSkeleton height={320} />;
@@ -211,7 +212,7 @@ export function RepoDetail() {
           <div
             className={[
               "grid grid-cols-2 gap-3 sm:grid-cols-3",
-              isAdmin ? "xl:grid-cols-6" : "xl:grid-cols-5",
+              showCost ? "xl:grid-cols-6" : "xl:grid-cols-5",
             ].join(" ")}
           >
             <StatTile
@@ -236,7 +237,7 @@ export function RepoDetail() {
               value={summary.contributors.toLocaleString()}
               sub={`${summary.sessions.toLocaleString()} sessions`}
             />
-            {isAdmin && (
+            {showCost && (
               <StatTile label="Cost" value={fmtUsd(summary.cost_usd)} />
             )}
           </div>
@@ -269,7 +270,7 @@ export function RepoDetail() {
               ariaLabel="Repo contributors"
               className="!gap-0 [&>div:first-child]:border-b [&>div:first-child]:border-hairline [&>div:first-child]:px-4 [&>div:first-child]:py-2.5 [&>div:last-child]:rounded-none [&>div:last-child]:border-0"
               columns={contributorColumns().filter(
-                (c) => isAdmin || c.key !== "cost_usd",
+                (c) => showCost || c.key !== "cost_usd",
               )}
               rows={contributors}
               defaultSort={{ key: "commits", direction: "desc" }}
@@ -307,7 +308,7 @@ export function RepoDetail() {
             </ClaudePrsQuery>
           </section>}
 
-          <section
+          {has("sessions") && <section
             aria-label="Recent sessions"
             className="overflow-hidden rounded-card border border-hairline bg-card"
           >
@@ -337,7 +338,7 @@ export function RepoDetail() {
                   <span className="text-faint">
                     {s.started_at ? fmtRelative(s.started_at) : "—"}
                   </span>
-                  {isAdmin && (
+                  {showCost && (
                     <span className="w-16 text-right tabular-nums text-muted">
                       {fmtUsd(s.cost_usd)}
                     </span>
@@ -348,7 +349,7 @@ export function RepoDetail() {
                 <EmptyState label="No sessions in range" />
               )}
             </div>
-          </section>
+          </section>}
         </>
       )}
     </div>

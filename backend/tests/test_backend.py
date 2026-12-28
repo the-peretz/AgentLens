@@ -495,3 +495,35 @@ def test_telemetry_visibility(database):
         assert {"skills", "sessions", "tickets"} <= set(available_signals(db))
         db.query(m.DailySkillStats).delete()
         assert "skills" not in available_signals(db)
+
+
+def test_partial_fields_are_independent_by_source_and_role(database):
+    from app.services.telemetry import available_signals
+
+    date = dt.date(2026, 1, 1)
+    with Session(database) as db:
+        for model in (
+            m.DailyModelStats, m.SessionSummary, m.SessionModelUsage,
+            m.DailySkillStats, m.DailySkillTokenStats, m.DailyUserStats,
+        ):
+            db.query(model).delete()
+        db.add_all([
+            m.DailyUserStats(date=date, user_email="a@example.org", cost_usd=2),
+            m.DailyModelStats(date=date, model="a", output_tokens=4),
+            m.SessionSummary(session_id="one", input_tokens=2, cost_usd=4),
+            m.SessionModelUsage(date=date, session_id="one", model="a", requests=1,
+                                cost_usd=0, output_tokens=3),
+            m.DailySkillStats(date=date, skill_name="test", user_email="a@example.org"),
+            m.DailySkillTokenStats(date=date, skill_name="test", user_email="a@example.org",
+                                   output_tokens=1),
+        ])
+        db.flush()
+        member = set(available_signals(db))
+        assert {"model-output", "session-input", "session-model-output", "skill-output"} <= member
+        assert not any(name.endswith("billing") for name in member)
+        admin = set(available_signals(db, admin=True))
+        assert {"billing", "session-billing"} <= admin
+        assert not {
+            "session-output", "session-model-billing", "skill-billing", "model-billing",
+            "model-input", "session-model-input", "output",
+        } & admin

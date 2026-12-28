@@ -1,3 +1,4 @@
+import { TelemetryLink } from "../components/TelemetryLink";
 import { useTelemetry } from "../lib/telemetry";
 import { Link } from "react-router";
 import { ApiError } from "../api/client";
@@ -35,7 +36,7 @@ export function Overview() {
   usePageTitle("Overview");
 
   const viewer = useViewer();
-  const { has } = useTelemetry();
+  const { has, supports } = useTelemetry();
   const counts = has("session-counts");
   const errors = has("errors");
   const billing = viewer.isAdmin && has("billing");
@@ -254,7 +255,7 @@ export function Overview() {
             {models && <Card
               title="Top models"
               actions={
-                <Link to="/usage" className="text-[11.5px] text-accent">
+                supports("/usage") && <Link to="/usage" className="text-[11.5px] text-accent">
                   View usage →
                 </Link>
               }
@@ -270,7 +271,7 @@ export function Overview() {
               ) : (
                 <TopModelsList
                   models={overview.data.top_models}
-                  isAdmin={isAdmin}
+                  isAdmin={isAdmin && has("model-billing")}
                 />
               )}
             </Card>}
@@ -409,7 +410,7 @@ function TopModelsList({
   return (
     <div className="flex flex-col">
       {models.map((m, i) => (
-        <Link
+        <TelemetryLink
           key={m.model}
           to="/usage"
           className={
@@ -435,7 +436,7 @@ function TopModelsList({
           <span className="text-right text-[11px] text-faint">
             {m.requests.toLocaleString()}
           </span>
-        </Link>
+        </TelemetryLink>
       ))}
     </div>
   );

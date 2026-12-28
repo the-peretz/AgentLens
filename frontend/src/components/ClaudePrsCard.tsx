@@ -1,4 +1,6 @@
-import { Link, useLocation } from "react-router";
+import { TelemetryLink } from "./TelemetryLink";
+import { useTelemetry } from "../lib/telemetry";
+import { useLocation } from "react-router";
 import type { PullRequestRow } from "../api/types";
 import { fmtUsd, fmtUtcDate, parseUtc } from "../lib/format";
 import { prEmptyLabel, prLabel } from "../lib/pullRequests";
@@ -37,7 +39,7 @@ function columns(
       render: (r) => (
         <div className="flex max-w-[340px] items-center gap-2">
           <TicketKeyLinks keys={r.ticket_keys} />
-          <Link
+          <TelemetryLink
             to={{
               pathname: `/pull-requests/${encodeURIComponent(r.pr_url)}`,
               search,
@@ -45,7 +47,7 @@ function columns(
             className="min-w-0 truncate font-medium text-primary hover:text-accent"
           >
             {prLabel(r)}
-          </Link>
+          </TelemetryLink>
         </div>
       ),
     },
@@ -58,12 +60,12 @@ function columns(
       sortValue: (r) => r.repo.toLowerCase(),
       exportValue: (r) => r.repo,
       render: (r) => (
-        <Link
+        <TelemetryLink
           to={{ pathname: `/repos/${encodeURIComponent(r.repo)}`, search }}
           className="block max-w-[180px] truncate text-muted hover:text-accent"
         >
           {r.repo}
-        </Link>
+        </TelemetryLink>
       ),
     });
   }
@@ -75,7 +77,7 @@ function columns(
       sortValue: (r) => r.user_email.toLowerCase(),
       exportValue: (r) => r.user_email,
       render: (r) => (
-        <Link
+        <TelemetryLink
           to={{
             pathname: `/users/${encodeURIComponent(r.user_email)}`,
             search,
@@ -84,7 +86,7 @@ function columns(
           className="block max-w-[200px] truncate text-muted hover:text-accent"
         >
           {localPart(r.user_email)}
-        </Link>
+        </TelemetryLink>
       ),
     });
   }
@@ -171,13 +173,15 @@ export function ClaudePrsCard({
   flush = false,
 }: ClaudePrsCardProps) {
   const { search } = useLocation();
+  const { has } = useTelemetry();
   const { isAdmin } = useViewer();
+  const showCost = isAdmin && has("session-model-billing");
   return (
     <DataTable
       ariaLabel="PRs Claude opened"
       className={flush ? FLUSH : undefined}
       columns={columns(search, showAuthor, showRepo).filter(
-        (c) => isAdmin || c.key !== "cost_usd",
+        (c) => showCost || c.key !== "cost_usd",
       )}
       rows={trackingSince === null ? [] : rows}
       defaultSort={{ key: "created_at", direction: "desc" }}

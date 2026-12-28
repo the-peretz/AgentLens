@@ -1,4 +1,6 @@
-import { Link, useLocation, useParams } from "react-router";
+import { TelemetryLink } from "../components/TelemetryLink";
+import { useTelemetry } from "../lib/telemetry";
+import { useLocation, useParams } from "react-router";
 import { usePullRequestDetail } from "../api/hooks";
 import { ModelsBreakdown } from "../components/ModelsBreakdown";
 import { SessionsTable } from "../components/SessionsTable";
@@ -16,7 +18,11 @@ export function PullRequestDetail() {
   const { prUrl = "" } = useParams();
   const location = useLocation();
   const detail = usePullRequestDetail(prUrl);
+  const { has } = useTelemetry();
   const { isAdmin } = useViewer();
+  const input = has("session-model-input");
+  const output = has("session-model-output");
+  const showCost = isAdmin && has("session-model-billing");
   usePageTitle(detail.data ? prLabel(detail.data) : "Pull request");
 
   if (detail.isLoading && !detail.data) return <ChartSkeleton height={320} />;
@@ -41,7 +47,7 @@ export function PullRequestDetail() {
           </a>}
         </div>
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[12px] text-muted">
-          <Link
+          <TelemetryLink
             to={{
               pathname: `/repos/${encodeURIComponent(pr.repo)}`,
               search: location.search,
@@ -49,7 +55,7 @@ export function PullRequestDetail() {
             className="font-medium hover:text-accent"
           >
             {pr.repo}
-          </Link>
+          </TelemetryLink>
           {pr.head_branch && (
             <span className="font-mono text-[11.5px]">{pr.head_branch}</span>
           )}
@@ -61,7 +67,7 @@ export function PullRequestDetail() {
               session {fmtUtcDateTime(pr.last_session_at)} UTC
             </span>
           )}
-          <Link
+          <TelemetryLink
             to={{
               pathname: `/users/${encodeURIComponent(pr.user_email)}`,
               search: location.search,
@@ -74,27 +80,30 @@ export function PullRequestDetail() {
               size={18}
             />
             {pr.user_email}
-          </Link>
+          </TelemetryLink>
         </div>
       </div>
 
       <div
         className={[
           "grid grid-cols-2 gap-3 sm:grid-cols-3",
-          isAdmin ? "xl:grid-cols-5" : "xl:grid-cols-4",
+          showCost ? "xl:grid-cols-5" : "xl:grid-cols-4",
         ].join(" ")}
       >
-        {isAdmin && (
+        {showCost && (
           <StatTile
             label="Cost"
             value={fmtUsd(pr.cost_usd)}
             sub={`${pr.sessions.length.toLocaleString()} sessions`}
           />
         )}
-        <StatTile
-          label="Tokens in / out"
-          value={`${fmtTokens(pr.input_tokens)} / ${fmtTokens(pr.output_tokens)}`}
-        />
+        {(input || output) && <StatTile
+          label={input && output ? "Tokens in / out" : input ? "Input tokens" : "Output tokens"}
+          value={[
+            input && fmtTokens(pr.input_tokens),
+            output && fmtTokens(pr.output_tokens),
+          ].filter(Boolean).join(" / ")}
+        />}
         <StatTile
           label="Active time"
           value={fmtDuration(pr.active_user_seconds + pr.active_cli_seconds)}
@@ -105,7 +114,7 @@ export function PullRequestDetail() {
           value={pr.prompts.toLocaleString()}
           sub={`${pr.tool_calls.toLocaleString()} tool calls`}
         />
-        {!isAdmin && (
+        {!showCost && (
           <StatTile
             label="Sessions"
             value={pr.sessions.length.toLocaleString()}
@@ -113,15 +122,15 @@ export function PullRequestDetail() {
         )}
       </div>
 
-      <ModelsBreakdown models={pr.models} showCost={isAdmin} />
+      <ModelsBreakdown models={pr.models} showCost={showCost} />
 
-      <SessionsTable
+      {has("sessions") && <SessionsTable
         rows={pr.sessions}
-        showCost={isAdmin}
-        description="Each session's full cost counts toward this PR, so a session behind several PRs is counted in each of them."
+        showCost={showCost}
+        description={showCost ? "Each session's full cost counts toward this PR, so a session behind several PRs is counted in each of them." : "Sessions linked to this PR."}
         ariaLabel="PR sessions"
         emptyLabel="No sessions found for this PR"
-      />
+      />}
     </div>
   );
 }

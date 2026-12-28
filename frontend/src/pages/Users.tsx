@@ -258,6 +258,7 @@ function UsersTable({ isAdmin }: { isAdmin: boolean }) {
   const { has } = useTelemetry();
   const columns = userColumns(location.search, mixByEmail, mixState).filter(
     (column) => (isAdmin || column.key !== "cost_usd") &&
+      (has("session-counts") || column.key !== "sessions") &&
       (has("errors") || column.key !== "api_errors") &&
       (has("input") || has("output") || column.key !== "tokens") &&
       (has("prompts") || column.key !== "prompts") &&
@@ -339,11 +340,10 @@ function UsersTable({ isAdmin }: { isAdmin: boolean }) {
           })
         }
         emptyLabel="No users match your search"
-        caption={
-          isAdmin
-            ? `${fmtUsd(users.data.totals.cost_usd)} · ${fmtTokens(users.data.totals.tokens)} tokens in range`
-            : `${fmtTokens(users.data.totals.tokens)} tokens in range`
-        }
+        caption={[
+          isAdmin && fmtUsd(users.data.totals.cost_usd),
+          (has("input") || has("output")) && `${fmtTokens(users.data.totals.tokens)} tokens in range`,
+        ].filter(Boolean).join(" · ")}
       />
     </div>
   );

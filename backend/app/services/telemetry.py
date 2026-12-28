@@ -64,21 +64,39 @@ def available_signals(db: Session, *, security: bool = False, admin: bool = Fals
         "prompts": user.prompts > 0,
         "tool-calls": user.tool_calls > 0,
         "errors": user.api_errors > 0,
-        "input": user.input_tokens > 0,
-        "output": user.output_tokens > 0,
-        "cache-read": user.cache_read_tokens > 0,
     }
-    if admin:
-        fields["billing"] = user.cost_usd > 0
-    if "users" in signals:
-        values = db.execute(select(*(func.bool_or(expr) for expr in fields.values()))).one()
-        signals.extend(name for name, seen in zip(fields, values, strict=True) if seen)
-    for label, column in (
-        ("desktop-input", m.DailyCoworkUserStats.input_tokens),
-        ("desktop-output", m.DailyCoworkUserStats.output_tokens),
+    # Aggregate all requested fields for a table in one pass. PR and ticket
+    # totals come from SessionModelUsage, independently of SessionSummary.
+    for required, prefix, model in (
+        ("users", "", user),
+        ("models", "model-", m.DailyModelStats),
+        ("sessions", "session-", m.SessionSummary),
+        ("sessions", "session-model-", m.SessionModelUsage),
+        ("skills", "skill-", m.DailySkillTokenStats),
+        ("cowork", "desktop-", m.DailyCoworkUserStats),
+        ("cowork", "desktop-model-", m.DailyCoworkModelStats),
+        ("cowork", "desktop-mcp-", m.DailyCoworkMcpToolStats),
     ):
-        if "cowork" in signals and db.scalar(select(select(1).where(column > 0).exists())):
-            signals.append(label)
+        if required not in signals:
+            continue
+        measures = {}
+        if model is user:
+            measures.update(fields)
+        if model in (user, m.DailyModelStats):
+            measures["cache-read"] = model.cache_read_tokens > 0
+            measures["cache-creation"] = model.cache_creation_tokens > 0
+        if model not in (m.DailyCoworkModelStats, m.DailyCoworkMcpToolStats):
+            measures["input"] = model.input_tokens > 0
+            measures["output"] = model.output_tokens > 0
+        if admin:
+            measures["billing"] = model.cost_usd > 0
+        if measures:
+            values = db.execute(select(*(func.bool_or(expr) for expr in measures.values()))).one()
+            signals.extend(prefix + key for key, seen in zip(measures, values, strict=True) if seen)
+    if admin and "subagents" in signals:
+        paid = select(1).where(m.DailySubagentModelStats.cost_usd > 0)
+        if db.scalar(select(paid.exists())):
+            signals.append("subagent-billing")
     if ("sessions" in signals or "pull-requests" in signals) and _has_tickets(db):
         signals.append("tickets")
     return signals

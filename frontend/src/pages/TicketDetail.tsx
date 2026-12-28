@@ -1,4 +1,6 @@
-import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { TelemetryLink } from "../components/TelemetryLink";
+import { useTelemetry } from "../lib/telemetry";
+import { useLocation, useNavigate, useParams } from "react-router";
 import { ApiError } from "../api/client";
 import { useTicketDetail } from "../api/hooks";
 import type { TicketPullRequest, TicketSession } from "../api/types";
@@ -49,7 +51,7 @@ function prColumns(
       width: "minmax(220px, 3fr)",
       sortValue: (p) => p.title,
       render: (p) => (
-        <Link
+        <TelemetryLink
           to={{
             pathname: `/pull-requests/${encodeURIComponent(p.pr_url)}`,
             search,
@@ -58,7 +60,7 @@ function prColumns(
           onClick={(event) => event.stopPropagation()}
         >
           {p.title}
-        </Link>
+        </TelemetryLink>
       ),
     },
     {
@@ -159,7 +161,11 @@ export function TicketDetail() {
   const { search } = useLocation();
   const navigate = useNavigate();
   const detail = useTicketDetail(key);
+  const { has } = useTelemetry();
   const { isAdmin } = useViewer();
+  const input = has("session-model-input");
+  const output = has("session-model-output");
+  const showCost = isAdmin && has("session-model-billing");
   usePageTitle(detail.data ? detail.data.key : "Ticket");
 
   if (detail.isLoading && !detail.data) return <ChartSkeleton height={320} />;
@@ -178,12 +184,12 @@ export function TicketDetail() {
     <div className="flex w-full max-w-[1100px] flex-col gap-3.5">
       <div className="flex flex-col gap-2">
         <nav aria-label="Breadcrumb" className="text-[12px] text-muted">
-          <Link
+          <TelemetryLink
             to={{ pathname: "/tickets", search }}
             className="hover:text-accent"
           >
             Tickets
-          </Link>
+          </TelemetryLink>
           <span aria-hidden="true"> › </span>
           <span className="font-mono text-[11.5px]">{t.key}</span>
         </nav>
@@ -208,7 +214,7 @@ export function TicketDetail() {
             {plural(t.session_count, "session", "sessions")}
           </span>
           {t.repos.map((repo) => (
-            <Link
+            <TelemetryLink
               key={repo}
               to={{
                 pathname: `/repos/${encodeURIComponent(repo)}`,
@@ -217,10 +223,10 @@ export function TicketDetail() {
               className="font-medium hover:text-accent"
             >
               {repo}
-            </Link>
+            </TelemetryLink>
           ))}
           {t.people.map((email) => (
-            <Link
+            <TelemetryLink
               key={email}
               to={{
                 pathname: `/users/${encodeURIComponent(email)}`,
@@ -234,7 +240,7 @@ export function TicketDetail() {
                 size={16}
               />
               {email}
-            </Link>
+            </TelemetryLink>
           ))}
           {t.first_session_at && (
             <span>First session {fmtUtcDateTime(t.first_session_at)} UTC</span>
@@ -245,7 +251,7 @@ export function TicketDetail() {
         </div>
       </div>
 
-      {isAdmin && t.shared_session_count > 0 && (
+      {showCost && t.shared_session_count > 0 && (
         <div
           role="note"
           className="rounded-card border border-hairline bg-warning-bg px-4 py-2.5 text-[12px] text-primary"
@@ -257,7 +263,7 @@ export function TicketDetail() {
       )}
 
       <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
-        {isAdmin ? (
+        {showCost ? (
           <StatTile
             label="Cost"
             value={fmtUsd(t.cost_usd)}
@@ -266,10 +272,13 @@ export function TicketDetail() {
         ) : (
           <StatTile label="Sessions" value={sessionCount} />
         )}
-        <StatTile
-          label="Tokens in / out"
-          value={`${fmtTokens(t.input_tokens)} / ${fmtTokens(t.output_tokens)}`}
-        />
+        {(input || output) && <StatTile
+          label={input && output ? "Tokens in / out" : input ? "Input tokens" : "Output tokens"}
+          value={[
+            input && fmtTokens(t.input_tokens),
+            output && fmtTokens(t.output_tokens),
+          ].filter(Boolean).join(" / ")}
+        />}
         <StatTile
           label="Active time"
           value={fmtDuration(t.active_user_seconds + t.active_cli_seconds)}
@@ -282,13 +291,13 @@ export function TicketDetail() {
         />
       </div>
 
-      <TicketFlow
+      {has("sessions") && <TicketFlow
         sessions={t.sessions}
-        pullRequests={t.pull_requests}
-        showCost={isAdmin}
-      />
+        pullRequests={has("pull-requests") ? t.pull_requests : []}
+        showCost={showCost}
+      />}
 
-      <section
+      {has("pull-requests") && <section
         aria-label="Pull requests"
         className="overflow-hidden rounded-card border border-hairline bg-card"
       >
@@ -300,7 +309,7 @@ export function TicketDetail() {
         <DataTable
           ariaLabel="Ticket pull requests"
           className="!gap-0 [&>div:last-child]:rounded-none [&>div:last-child]:border-0"
-          columns={prColumns(search, isAdmin)}
+          columns={prColumns(search, showCost)}
           rows={t.pull_requests}
           defaultSort={{ key: "created_at", direction: "asc" }}
           rowKey={(p) => p.pr_url}
@@ -313,20 +322,20 @@ export function TicketDetail() {
           rowKeyboardNavigation={false}
           emptyLabel="No pull requests for this ticket"
         />
-      </section>
+      </section>}
 
-      <ModelsBreakdown models={t.models} showCost={isAdmin} />
+      <ModelsBreakdown models={t.models} showCost={showCost} />
 
-      <SessionsTable
+      {has("sessions") && <SessionsTable
         rows={t.sessions}
-        showCost={isAdmin}
+        showCost={showCost}
         showSharedWith={false}
         description="Each session is counted once, however many of this ticket's PRs it backs."
         ariaLabel="Ticket sessions"
         emptyLabel="No sessions found for this ticket"
         afterStartColumns={[personColumn, branchColumn]}
         endColumns={[prsColumn]}
-      />
+      />}
       {t.sessions.length !== t.sessions_total && (
         <p data-testid="sessions-capped" className="text-[11.5px] text-faint">
           Showing {t.sessions.length.toLocaleString()} of{" "}
