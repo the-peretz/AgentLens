@@ -1,6 +1,9 @@
 {{- $jobs := dict "digest" .Values.digest "seat-revocation" .Values.seatRevocation
       "slack-report" .Values.slackReport "email-report" .Values.emailReport -}}
 {{- range $name, $job := $jobs }}
+{{- if not (kindIs "bool" $job.enabled) }}
+{{- fail (printf "%s.enabled must be a boolean" ($name | camelcase | untitle)) }}
+{{- end }}
 {{- if $job.enabled }}
 ---
 apiVersion: batch/v1
