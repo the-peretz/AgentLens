@@ -54,6 +54,16 @@ Browser users can see fleet analytics. A group filter changes the displayed scop
 - The static MCP credential carries administrative data access, including scoped ad hoc DataPrime queries. Protect it as a privileged secret. It does not grant the browser Security role.
 - Use separate random values for MCP, SCIM and ingest. Generate each independently with `openssl rand -hex 32`. Enable only the endpoints you need.
 
+### Security event history
+
+Users listed in `SECURITY_EMAILS` can open **Security** and search the latest 100 retained events across the organization. Admin access alone does not grant this permission. The list is independent of the date and group filters. Search by actor, action or HTTP status. For example, search for `403` to review requests refused by application permissions.
+
+The application records requests to pair or revoke a collector, upload seats or spending data, change SCIM users or groups, and export dashboard data through the API. Events contain a timestamp, a trusted account email or service category, a predefined action and an HTTP status. An upload preview can return a successful status without committing data. Collector snapshots and client-side CSV downloads are outside this log.
+
+The event history excludes request bodies, query strings, credentials and raw exception text. It contains account identifiers and follows `RETENTION_DAYS`. With the default zero, records remain in PostgreSQL until removed. The 100-event display limit does not limit storage. Read-only demo actions do not create records.
+
+This is a best-effort request history. Requests rejected by the sign-in or origin boundary are outside its scope. An audit database failure is logged separately and does not roll back the action. Use your identity provider and proxy logs for sign-in events, and monitor application logs for failed audit writes.
+
 ### SCIM
 
 Set `SCIM_ENABLED=true` and `SCIM_BEARER_TOKEN`. Configure the IdP provisioning app with base URL `https://dashboard.example.org/scim/v2` and bearer authentication. The service implements ServiceProviderConfig and user and group listing, creation, retrieval, replacement, patching and deletion. Sync users before group membership. Match user email addresses to the telemetry identities. Deactivation changes directory data. Control browser access through IdP assignments.

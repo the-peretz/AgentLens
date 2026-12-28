@@ -42,6 +42,8 @@ Open `~/.config/agentlens/report.json` on the same page to view your results. Re
 <summary>Preview collector setup</summary>
 
 ![Personal usage setup with copyable commands for Claude Code, Codex and Cursor](docs/images/collector-setup.png)
+
+![Device 2 selected with its own fictional daily report](docs/images/device-reports.png)
 </details>
 
 ## Try the demo
@@ -86,7 +88,7 @@ docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pul
 | Users and sessions | Explore individual activity, session timelines, models, Desktop usage and exports |
 | Skills and subagents | Inspect skill success, duration, tokens, costs and flow graphs. Compare subagents by type and user |
 | Repositories and impact | Search pull requests by number, title, repository, author or ticket and trace the sessions behind each change |
-| Findings and Security | Review trends, identity mismatches, tool activity, command families and MCP usage |
+| Findings and Security | Review identity mismatches, tool and MCP activity, and [recent security events](docs/self-hosting.md#security-event-history) |
 | MCP | Inspect server connections, failures and disconnects. Connect an MCP client to 15 analytics tools |
 | Administration | Upload membership and spending snapshots, see seat adoption, overlapping seats and extra usage |
 | Integrations | Google, GitHub App or OIDC sign-in, SCIM users and groups, Coralogix queries, Slack notifications and browser-assisted imports |
@@ -115,6 +117,10 @@ Choose a sign-in provider, register the callback URL and set a retention window 
 <summary>Security posture and identity</summary>
 
 ![Security dashboard with simulated activity](docs/images/security.png)
+
+Open [Security](https://the-peretz.github.io/AgentLens/#/security) and search recent events for `401` to find a rejected import in the fictional activity.
+
+![Security event history with account, action and HTTP status](docs/images/audit-log.png)
 </details>
 
 <details>
