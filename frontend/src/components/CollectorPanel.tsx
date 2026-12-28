@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMe } from "../api/hooks";
 import { CollectorSetup } from "./CollectorSetup";
 import { Card } from "./ui/Card";
@@ -31,6 +31,9 @@ export function CollectorPanel({ show }: PanelProps) {
 }
 
 function DevicePanel({ show, team, accountIssue }: PanelProps & { team: boolean; accountIssue?: string }) {
+  const [slot, setSlot] = useState(1);
+  const query = slot === 1 ? "" : `?slot=${slot}`;
+  const active = useRef<AbortController | null>(null);
   const [device, setDevice] = useState<Device>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -38,7 +41,8 @@ function DevicePanel({ show, team, accountIssue }: PanelProps & { team: boolean;
   useEffect(() => {
     if (!team) return;
     const controller = new AbortController();
-    fetch(endpoint, { signal: controller.signal, redirect: "error" })
+    active.current = controller;
+    fetch(endpoint + query, { signal: controller.signal, redirect: "error" })
       .then(response => {
         if (!response.ok) throw new Error();
         return response.json();
@@ -46,24 +50,28 @@ function DevicePanel({ show, team, accountIssue }: PanelProps & { team: boolean;
       .then(data => { if (!controller.signal.aborted) setDevice(deviceStatus(data)); })
       .catch(() => { if (!controller.signal.aborted) setError(true); });
     return () => controller.abort();
-  }, [team]);
+  }, [team, query]);
 
   async function manage(method: "POST" | "GET" | "DELETE") {
     if (method === "DELETE" && !confirm("Revoke this device and delete the synced report?")) return;
+    const controller = active.current;
+    if (!controller || controller.signal.aborted) return;
     setBusy(true);
     setError(false);
     try {
-      const response = await fetch(endpoint + (method === "POST" ? "/pair" : ""), {
-        method, redirect: "error", signal: AbortSignal.timeout(15000),
+      const response = await fetch(endpoint + (method === "POST" ? "/pair" : "") + query, {
+        method, redirect: "error", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15000)]),
       });
       if (!response.ok) throw new Error();
       const data = await response.json();
+      if (controller.signal.aborted) return;
       if (method === "POST") {
         if (!nonBlank(data?.token)) throw new Error("Missing device token");
+        show();
         setDevice({ paired: true, token: data.token, expires_at: data.expires_at });
       } else {
         const status = deviceStatus(data);
-        if (method === "DELETE" || data.report) show(data.report);
+        show(method === "GET" && status.paired ? data.report : undefined);
         setDevice(status);
       }
     } catch {
@@ -84,8 +92,18 @@ function DevicePanel({ show, team, accountIssue }: PanelProps & { team: boolean;
     {device?.paired ? "Load latest report" : !device ? (error ? "Retry" : "Checking…") : "Pair device"}
   </button>}>
     <p className="text-sm text-muted">Schedule personal reports on macOS or Linux. By default, files stay on your device.
-      {team && " Pair one device to upload daily counts by provider. Pairing lasts 90 days."}</p>
-    <details open={!!device?.token} className="text-sm">
+      {team && " Pair up to five devices to upload daily counts by provider. Each pairing lasts 90 days."}</p>
+    {team && <select aria-label="Device" className="rounded-md bg-card-alt p-2 text-sm"
+      disabled={busy} value={slot} onChange={event => {
+        active.current?.abort();
+        setDevice(undefined);
+        setError(false);
+        show();
+        setSlot(Number(event.target.value));
+      }}>
+      {[1, 2, 3, 4, 5].map(n => <option key={n} value={n}>Device {n}</option>)}
+    </select>}
+    <details key={slot} open={!!device?.token} className="text-sm">
       <summary className="cursor-pointer text-accent">Collector setup</summary>
       <CollectorSetup blocked={accountIssue ?? deviceIssue} paired={!!device?.paired} />
       {device?.token && <label className="my-2 block">Paste this private token at the terminal prompt. It appears only once.

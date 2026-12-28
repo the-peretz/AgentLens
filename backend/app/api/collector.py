@@ -5,7 +5,7 @@ import re
 import secrets
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
@@ -52,28 +52,28 @@ def digest(token: str) -> str:
 
 
 @router.post("/pair")
-def pair(email: Owner, db: Db):
+def pair(email: Owner, db: Db, slot: int = Query(1, ge=1, le=5)):
     token = "al_device_" + secrets.token_urlsafe(32)
     expires = dt.datetime.now(dt.UTC) + dt.timedelta(days=90)
     values = dict(token_hash=digest(token), expires_at=expires, report=None, updated_at=None)
-    stmt = insert(Device).values(owner=email, **values)
-    db.execute(stmt.on_conflict_do_update(index_elements=[Device.owner], set_=values))
+    stmt = insert(Device).values(owner=email, slot=slot, **values)
+    db.execute(stmt.on_conflict_do_update(index_elements=[Device.owner, Device.slot], set_=values))
     db.commit()
     return {"token": token, "expires_at": expires}
 
 
 @router.delete("")
-def revoke(email: Owner, db: Db):
-    db.execute(delete(Device).where(Device.owner == email))
+def revoke(email: Owner, db: Db, slot: int = Query(1, ge=1, le=5)):
+    db.execute(delete(Device).where(Device.owner == email, Device.slot == slot))
     db.commit()
     return {"paired": False}
 
 
 @router.get("")
-def read(email: Owner, db: Db):
+def read(email: Owner, db: Db, slot: int = Query(1, ge=1, le=5)):
     db.execute(delete(Device).where(Device.expires_at <= func.now()))
     db.commit()
-    device = db.get(Device, email)
+    device = db.get(Device, (email, slot))
     if not device:
         return {"paired": False}
     return {"paired": True, "report": trim(device.report, get_settings().retention_days), "updated_at": device.updated_at,

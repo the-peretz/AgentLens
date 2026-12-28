@@ -188,6 +188,7 @@ def expect_setup_blocked(page):
 
 def test_collector_setup_local_sources_and_copy(page):
     open_setup(page)
+    expect(page.get_by_role("combobox", name="Device")).to_have_count(0)
     expect(page.get_by_text("agentlens-collector --json", exact=True)).to_be_visible()
     expect(
         page.get_by_text("python -m pip install agentlens-collector", exact=True)
@@ -267,6 +268,34 @@ def test_collector_setup_pairing_and_private_token(page):
         command,
         "agentlens-background run",
     ]
+
+
+def test_collector_switch_devices(page):
+    pending = []
+    page.route("**/api/me", team_viewer)
+    row = dict(date="2026-01-01", provider="Codex", model="hidden", records=1,
+               input_tokens=23, output_tokens=17)
+    report = {"version": 1, "daily": [row]}
+    page.route("**/api/collector", lambda route: route.fulfill(json={"paired": True, "report": report}))
+    page.route("**/api/collector?slot=2", lambda route: route.fulfill(json={"paired": False}))
+    page.route("**/api/collector/pair?slot=2", pending.append)
+    open_setup(page, "https://localhost", wait_for_action="Load latest report")
+    selector = page.get_by_role("combobox", name="Device")
+    expect(selector).to_have_value("1")
+    expect(selector.locator("option")).to_have_text([f"Device {i}" for i in range(1, 6)])
+    page.get_by_role("button", name="Load latest report").click()
+    expect(page.locator("tbody tr")).to_contain_text("Codex")
+    selector.select_option("2")
+    expect(page.locator("tbody")).to_have_count(0)
+    with page.expect_request("**/api/collector/pair?slot=2"):
+        page.get_by_role("button", name="Pair device").click()
+    expect(selector).to_be_disabled()
+    pending.pop().fulfill(json={"token": "second-token"})
+    token = page.get_by_label(re.compile("private token"))
+    expect(token).to_have_value("second-token")
+    selector.select_option("1")
+    expect(token).to_have_count(0)
+    expect(page.get_by_role("button", name="Load latest report")).to_be_visible()
 
 
 def test_collector_setup_paired_http(page):

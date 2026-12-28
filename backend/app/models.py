@@ -4,6 +4,7 @@ from sqlalchemy import (
     JSON,
     BigInteger,
     Boolean,
+    CheckConstraint,
     Date,
     DateTime,
     Float,
@@ -868,8 +869,10 @@ class ClaudeOrg(Base):
 
 class CollectorDevice(Base):
     __tablename__ = "collector_devices"
+    __table_args__ = (CheckConstraint("slot BETWEEN 1 AND 5", name="ck_collector_device_slot"),)
 
     owner: Mapped[str] = mapped_column(String(320), primary_key=True)
+    slot: Mapped[int] = mapped_column(Integer, primary_key=True, default=1, server_default="1")
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
     expires_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True), index=True)
     updated_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))

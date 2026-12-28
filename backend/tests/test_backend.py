@@ -58,12 +58,13 @@ def test_new_database_migrates_to_application_schema(database):
     assert set(m.Base.metadata.tables) <= set(schema.get_table_names())
     assert {field["name"] for field in schema.get_columns("collector_devices")} == {
         "owner",
+        "slot",
         "token_hash",
         "report",
         "updated_at",
         "expires_at",
     }
-    assert schema.get_pk_constraint("collector_devices")["constrained_columns"] == ["owner"]
+    assert schema.get_pk_constraint("collector_devices")["constrained_columns"] == ["owner", "slot"]
 
 
 def test_proxy_identity_and_origin_required(client):
@@ -80,7 +81,7 @@ def test_pair_replace_rotate_and_revoke(client, database):
     owner = identity("one")
     token = pair(client, "one")
     with Session(database) as db:
-        device = db.get(m.CollectorDevice, "one@example.org")
+        device = db.get(m.CollectorDevice, ("one@example.org", 1))
         assert device.token_hash == hashlib.sha256(token.encode()).hexdigest()
     assert client.get(COLLECTOR, headers=bearer(token)).status_code == 401
     for age in [2, 0]:
@@ -101,10 +102,42 @@ def test_pair_replace_rotate_and_revoke(client, database):
     assert client.post(UPLOAD, json=report, headers=bearer(replacement)).status_code == 401
 
 
+def test_device_slots_isolate_reports_and_credentials(client):
+    owner = identity("multi")
+    other = identity("neighbor")
+    second = COLLECTOR + "?slot=2"
+    first_token = pair(client, "multi")
+    first = {"version": 1, "daily": [daily()]}
+    assert client.post(UPLOAD, json=first, headers=bearer(first_token)).status_code == 200
+    assert client.get(second, headers=owner).json() == {"paired": False}
+    token = client.post(PAIR + "?slot=2", headers=owner).json()["token"]
+    report = {"version": 1, "daily": [daily(1)]}
+    assert client.post(UPLOAD, json=report, headers=bearer(token)).status_code == 200
+    assert client.get(second, headers=other).json() == {"paired": False}
+    client.delete(second, headers=other)
+    assert client.get(second, headers=owner).json()["report"] == report
+    assert client.get(COLLECTOR + "?slot=1", headers=owner).json()["report"] == first
+
+    rotated = client.post(PAIR + "?slot=2", headers=owner).json()["token"]
+    assert client.get(second, headers=owner).json()["report"] is None
+    assert client.post(UPLOAD, json=report, headers=bearer(token)).status_code == 401
+    assert client.post(UPLOAD, json=report, headers=bearer(rotated)).status_code == 200
+    assert client.delete(second, headers=owner).json() == {"paired": False}
+    assert client.post(UPLOAD, json=report, headers=bearer(rotated)).status_code == 401
+    assert client.get(COLLECTOR, headers=owner).json()["report"] == first
+    assert client.post(UPLOAD, json=first, headers=bearer(first_token)).status_code == 200
+
+
+@pytest.mark.parametrize("slot", [0, 6, "bad"])
+def test_invalid_device_slots(client, slot):
+    for request, path in [(client.post, PAIR), (client.get, COLLECTOR), (client.delete, COLLECTOR)]:
+        assert request(path, params={"slot": slot}, headers=identity("invalid")).status_code == 422
+
+
 def test_expired_token_rejected_before_parsing(client, database):
     token = pair(client, "expired")
     with Session(database) as db, db.begin():
-        device = db.get(m.CollectorDevice, "expired@example.org")
+        device = db.get(m.CollectorDevice, ("expired@example.org", 1))
         device.expires_at = dt.datetime.now(dt.UTC) - dt.timedelta(minutes=1)
     assert client.post(UPLOAD, content=b"bad json", headers=bearer(token)).status_code == 401
     assert client.get(COLLECTOR, headers=identity("expired")).json() == {"paired": False}
@@ -140,7 +173,7 @@ def test_retention_on_upload_and_read(client, database, monkeypatch):
     report = {"version": 1, "daily": [daily(7), daily(6), daily(0)]}
     assert client.post(UPLOAD, headers=bearer(token), json=report).status_code == 200
     with Session(database) as db:
-        saved = db.get(m.CollectorDevice, "limited@example.org").report
+        saved = db.get(m.CollectorDevice, ("limited@example.org", 1)).report
         assert saved["daily"] == report["daily"][1:]
     monkeypatch.setattr(get_settings(), "retention_days", 1)
     read = client.get(COLLECTOR, headers=identity("limited"))
@@ -186,7 +219,7 @@ def test_cleanup_boundary_foreign_keys_and_directory(database, monkeypatch):
         assert upload.uploaded_at == midnight
         assert db.scalars(select(m.ExtraUsageRow.upload_id)).all() == [upload.id]
         assert db.get(m.OrgMember, email) is not None
-        assert db.get(m.CollectorDevice, email).report["daily"] == rows[1:]
+        assert db.get(m.CollectorDevice, (email, 1)).report["daily"] == rows[1:]
 
 
 def test_overview_role_based_cost_visibility(client, database):
