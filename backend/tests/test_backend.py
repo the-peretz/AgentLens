@@ -391,17 +391,20 @@ def test_audit_scim_rejection(database, monkeypatch, security):
 def test_audit_retention_and_order(client, database, security, monkeypatch):
     monkeypatch.setattr(get_settings(), "retention_days", 1)
     midnight = dt.datetime.combine(dt.datetime.now(dt.UTC).date(), dt.time.min, dt.UTC)
+    expired_actor = "audit-retention-expired@example.org"
     with Session(database) as db, db.begin():
         old = m.SecurityEvent(
             occurred_at=midnight - dt.timedelta(seconds=1),
-            actor="expired",
+            actor=expired_actor,
             action="collector.pair",
             status=200,
         )
         db.add(old)
         db.flush()
         expired_id = old.id
-    assert "expired" not in client.get(AUDIT, headers=security).text
+    response = client.get(AUDIT, headers=security)
+    assert response.status_code == 200
+    assert expired_actor not in {event["actor"] for event in response.json()["events"]}
     prune(1)
     with Session(database) as db, db.begin():
         assert db.get(m.SecurityEvent, expired_id) is None
