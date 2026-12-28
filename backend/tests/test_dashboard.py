@@ -464,17 +464,28 @@ def test_operations_and_roi_hidden_from_members(page):
     expect(page.get_by_label("PR ROI scenario")).to_have_count(0)
 
 
-@pytest.mark.parametrize("cost", [100, 0])
-def test_roi_scenario(page, demo, cost):
+def open_roi_scenario(page, demo, *, sessions, cost):
     def summary(route):
         data = demo.get(route.request.url).json()
         data["pull_requests"] = []
-        data["summary"].update(prs=10, cost_usd=cost)
+        data["summary"].update(prs=10, sessions=sessions, cost_usd=cost)
         route.fulfill(json=data)
 
     page.route("**/api/pull-requests?*", summary)
     page.goto("http://localhost/impact")
-    panel = page.get_by_label("PR ROI scenario")
+    return page.get_by_label("PR ROI scenario")
+
+
+def test_roi_without_linked_sessions(page, demo):
+    panel = open_roi_scenario(page, demo, sessions=0, cost=0)
+    expect(panel).to_contain_text("No sessions linked to these PRs")
+    expect(panel).not_to_contain_text("$0.00")
+    expect(panel.get_by_role("spinbutton")).to_have_count(0)
+
+
+@pytest.mark.parametrize("cost", [100, 0])
+def test_roi_scenario(page, demo, cost):
+    panel = open_roi_scenario(page, demo, sessions=10, cost=cost)
     minutes = panel.get_by_label("Minutes saved per PR")
     hourly = panel.get_by_label("Hourly value (USD)")
     expect(minutes).to_have_value("")

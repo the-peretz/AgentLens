@@ -24,8 +24,9 @@ function rounded(value: number) {
 export function PrReturn({ summary }: { summary: PullRequestsSummary }) {
   const [minutes, setMinutes] = useState("");
   const [hourly, setHourly] = useState("");
-  const { prs, cost_usd: cost } = summary;
-  const available = Number.isSafeInteger(prs) && prs > 0 &&
+  const { prs, sessions, cost_usd: cost } = summary;
+  const linked = Number.isSafeInteger(sessions) && sessions > 0;
+  const available = Number.isSafeInteger(prs) && prs > 0 && linked &&
     cost !== null && Number.isFinite(cost) && cost >= 0;
   const result = available && minutes && hourly
     ? estimate(prs, cost, Number(minutes), Number(hourly))
@@ -35,7 +36,9 @@ export function PrReturn({ summary }: { summary: PullRequestsSummary }) {
     <section aria-label="PR ROI scenario">
       <Card title="PR ROI scenario" className="text-xs text-muted">
         {!available ? (
-          <p>Select a range with PRs and available linked session costs.</p>
+          <p>{prs > 0 && !linked
+            ? "No sessions linked to these PRs. Cost and ROI are unavailable."
+            : "Select a range with PRs and available linked session costs."}</p>
         ) : (
           <>
             <p>
