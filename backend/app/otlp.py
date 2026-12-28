@@ -4,6 +4,7 @@ import base64
 import datetime as dt
 import hashlib
 import json
+import time
 import zlib
 from decimal import Decimal, InvalidOperation
 from typing import Any
@@ -18,6 +19,7 @@ from opentelemetry.proto.metrics.v1.metrics_pb2 import AGGREGATION_TEMPORALITY_D
 from app.retention import cutoff
 
 MAX_RECORDS = 2000
+MAX_CLOCK_SKEW_NS = 300 * 10**9
 JSON = "application/json"
 PROTO = "application/x-protobuf"
 # Wire request, response, resource suffix, item list, partial success field.
@@ -171,9 +173,11 @@ def _counter(name: str, metric, point, attrs: dict) -> dict:
 def _event(name: str, attrs: dict, span) -> dict:
     key = (SPANS if span is not None else LOGS)[name]
     if name == "mcp_server_connection":
-        key = {"failed": "mcp_failures", "disconnected": "mcp_disconnects"}.get(
-            attrs.get("status", ""), key
-        )
+        key = {
+            "connected": "mcp_connections",
+            "failed": "mcp_failures",
+            "disconnected": "mcp_disconnects",
+        }[attrs["status"]]
     result: dict[str, int | float] = {key: 1}
     if key == "requests":
         for field in (*TOKEN_TYPES.values(), "cost_usd"):
@@ -204,7 +208,7 @@ def _session(attrs: dict) -> str | None:
     return None
 
 
-def _observation(signal, item, point, resource_session, first) -> dict:
+def _observation(signal, item, point, resource_session, origin, first, latest_ns) -> dict:
     attrs = _attrs(point.attributes)
     session = _session(attrs) or resource_session
     if signal == "logs":
@@ -224,14 +228,17 @@ def _observation(signal, item, point, resource_session, first) -> dict:
         else:
             timestamp = point.start_time_unix_nano
             measures = _event(name, attrs, point)
-    if not timestamp:
+    if signal == "traces" and point.end_time_unix_nano > latest_ns:
+        raise ValueError
+    if not timestamp or timestamp > latest_ns:
         raise ValueError
     occurred = dt.datetime(1970, 1, 1, tzinfo=dt.UTC) + dt.timedelta(microseconds=timestamp // 1000)
     if first and occurred.date() < first:
         raise ValueError
     # Hash each record independently so regrouping batches on retry is harmless.
     # The digest distinguishes simultaneous points with different metric dimensions.
-    digest = hashlib.sha256(json.dumps([signal, name, session]).encode())
+    digest = origin.copy()
+    digest.update(json.dumps([signal, name, session]).encode())
     digest.update(point.SerializeToString(deterministic=True))
     return dict(
         fingerprint=digest.hexdigest(),
@@ -247,12 +254,20 @@ def _observation(signal, item, point, resource_session, first) -> dict:
 def normalize(signal: str, body: bytes, media: str, compressed: bool, limit: int, days: int):
     request = _decode(signal, body, media, compressed, limit)
     _, response_type, suffix, items, rejected_field = SIGNALS[signal]
+    latest_ns = time.time_ns() + MAX_CLOCK_SKEW_NS
     first = cutoff(days) if days else None
     rows: list[dict] = []
     rejected = 0
     for resource in getattr(request, "resource_" + suffix):
         session = _session(_attrs(resource.resource.attributes))
+        # Use fixed-size digests to separate identical data from different producers
+        # without copying resource or instrumentation metadata into storage.
+        producer = hashlib.sha256(resource.resource.SerializeToString(deterministic=True))
         for scope in getattr(resource, "scope_" + suffix):
+            origin = hashlib.sha256(producer.digest())
+            origin.update(
+                hashlib.sha256(scope.scope.SerializeToString(deterministic=True)).digest()
+            )
             for item in getattr(scope, items):
                 if signal == "metrics":
                     kind = item.WhichOneof("data")
@@ -265,7 +280,9 @@ def normalize(signal: str, body: bytes, media: str, compressed: bool, limit: int
                     raise TooLarge
                 for point in points:
                     try:
-                        rows.append(_observation(signal, item, point, session, first))
+                        rows.append(
+                            _observation(signal, item, point, session, origin, first, latest_ns)
+                        )
                     except (KeyError, ValueError):
                         rejected += 1
     response = response_type()

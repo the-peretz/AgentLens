@@ -307,3 +307,55 @@ def test_malformed_attributes(client, database):
     response = client.post(BASE + "logs", json=data)
     assert response.json()["partialSuccess"]["rejectedLogRecords"] == "1"
     assert not rows(database)
+
+
+def test_clock_skew(client, database):
+    now = time.time_ns()
+    near = event("user_prompt")
+    near["timeUnixNano"] = str(now + 60 * 10**9)
+    future = event("user_prompt")
+    future["timeUnixNano"] = str(now + 3600 * 10**9)
+    response = client.post(BASE + "logs", json=batch("logs", near, future))
+    assert response.json()["partialSuccess"]["rejectedLogRecords"] == "1"
+    late = span("tool")
+    late["endTimeUnixNano"] = future["timeUnixNano"]
+    response = client.post(BASE + "traces", json=batch("traces", late))
+    assert response.json()["partialSuccess"]["rejectedSpans"] == "1"
+    assert len(rows(database)) == 1
+
+
+def test_mcp_status_required(client, database):
+    payload = batch(
+        "logs",
+        event("mcp_server_connection"),
+        event("mcp_server_connection", status=SECRET),
+        event("mcp_server_connection", status="connected"),
+        event("mcp_server_connection", status="disconnected"),
+    )
+    response = client.post(BASE + "logs", json=payload)
+    assert response.json()["partialSuccess"]["rejectedLogRecords"] == "2"
+    assert {key for row in rows(database) for key in row.measures} == {
+        "mcp_connections",
+        "mcp_disconnects",
+    }
+
+
+def test_replay_across_resources_and_scopes(client, database):
+    metric = counter("session.count", 1)
+    payload = {
+        "resourceMetrics": [
+            {
+                "resource": {"attributes": attrs(**{"host.name": SECRET + host})},
+                "scopeMetrics": [
+                    {"scope": {"name": SECRET + scope}, "metrics": [metric]} for scope in ("A", "B")
+                ],
+            }
+            for host in ("1", "2")
+        ]
+    }
+    for _ in range(2):
+        assert client.post(BASE + "metrics", json=payload).json() == {}
+    result = rows(database)
+    assert len(result) == 4
+    assert all(row.session_hash is None and row.measures == {"sessions": 1} for row in result)
+    assert SECRET not in repr(result)
