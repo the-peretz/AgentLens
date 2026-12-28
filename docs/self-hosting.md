@@ -79,6 +79,30 @@ AgentLens queries existing Coralogix data. It does not install hooks on employee
 
 Use the [sample crontab](../scripts/jobs.crontab) for nightly rollups. Adjust the checkout path and use a UTC scheduler. No jobs are scheduled automatically. Today, recent sessions, span timelines and skill flows query the telemetry service directly. Historical views read PostgreSQL. Configure `JIRA_BASE_URL` and comma-separated `JIRA_PROJECT_KEYS` to link ticket keys.
 
+### Data freshness and budget alerts
+
+Admins can check organization-wide totals in **Overview**. Changing the group or reporting range leaves this panel on the current UTC month. It refreshes every five minutes while the page is open. Use **Refresh data** to check after a backfill.
+
+- **CLI history** shows the last date successfully processed by the daily users job. Coverage counts successful dates from the first of the month through yesterday UTC. A successful job can still return zero rows. Missing dates can reflect a new installation, retention, or a job still waiting to run. Check the nightly schedule and failed jobs before relying on a partial total.
+- **Paired devices** counts unexpired pairings. Recent means a retained report was uploaded in the last 24 hours. A stale upload can indicate an idle laptop or a missed schedule. A pairing without a retained report may be new or its data may have expired. These counts exclude offline-only collectors. The monitoring endpoint returns no device identities or report contents.
+- **Monthly CLI budget** compares recorded Claude Code usage cost through yesterday UTC against a USD limit. Today's live numbers, Desktop, subscriptions, extra usage reports and personal device uploads are excluded. On the first day of the month there are no complete days yet. Missing history can understate spend.
+
+For new deployments set the limit under **Connections → Team sign-in** before exporting the private configuration. For an existing deployment edit only this setting in `team.env` and apply the updated configuration with `./scripts/team up -d --build`. For example, a monthly limit of $1,000 shows an in-app warning at $800 and a reached alert at $1,000.
+
+```dotenv
+MONTHLY_CLI_BUDGET_USD=1000
+```
+
+The default of zero disables budget alerts. Alerts do not stop spending or send external messages.
+
+### PR return scenarios
+
+In **Impact**, admins can enter estimated minutes saved per PR and an hourly value in USD. Both inputs stay in the page. The selected period determines the number of PRs Claude opened and the cost of their associated sessions. A session linked to several PRs contributes its cost once. The calculation uses the full summary, even when the list shows only the latest 500 PRs.
+
+For example, 10 PRs at 15 minutes saved each and $80 per hour imply $200 of time value. With $100 of recorded PR session cost, that gives $100 net value and 100% estimated return. Breaking even requires 7.5 minutes saved per PR. The return percentage is undefined at zero cost. A scenario requires at least one linked session. Incomplete session coverage can understate cost and inflate estimated returns.
+
+Treat this as a scenario. AgentLens does not measure time saved. Include review and rework in your own estimate. Other AI usage, subscriptions and overhead are outside the calculation.
+
 ### Seats and extra usage
 
 Admins can import CSV files in the dashboard. For automated imports, set `INGEST_BEARER_TOKEN` and build the extension for your own origin.

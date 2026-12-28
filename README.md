@@ -81,6 +81,8 @@ docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pul
 | Area | Views and actions |
 | --- | --- |
 | Overview | Filter by date and group, compare daily cost, tokens, API errors and adoption |
+| [Admin monitoring](docs/self-hosting.md#data-freshness-and-budget-alerts) | Check daily data coverage, paired device uploads and monthly CLI spending alerts |
+| [PR return scenarios](docs/self-hosting.md#pr-return-scenarios) | Explore break-even minutes per PR and estimated return using your own assumptions in [Impact](https://the-peretz.github.io/AgentLens/#/impact) |
 | Users and sessions | Explore individual activity, session timelines, models, Desktop usage and exports |
 | Skills and subagents | Inspect skill success, duration, tokens, costs and flow graphs. Compare subagents by type and user |
 | Repositories and impact | Search pull requests by number, title, repository, author or ticket and trace the sessions behind each change |
@@ -90,6 +92,16 @@ docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pul
 | Integrations | Google, GitHub App or OIDC sign-in, SCIM users and groups, Coralogix queries, Slack notifications and browser-assisted imports |
 
 ## Screenshots
+
+### Admin monitoring and PR return scenarios
+
+[Overview](https://the-peretz.github.io/AgentLens/) shows collector activity, CLI history coverage and monthly budget alerts. The public demo uses fictional device counts and an $800 budget.
+
+![Overview showing CLI data coverage, collector activity and a budget warning](docs/images/operations.png)
+
+In [Impact](https://the-peretz.github.io/AgentLens/#/impact), try entering 5 minutes saved per PR and $75 per hour. The estimate uses your assumptions and the cost of distinct sessions linked to PRs.
+
+![Interactive return estimate for 101 sample PRs](docs/images/pr-return.png)
 
 ### Connections
 
