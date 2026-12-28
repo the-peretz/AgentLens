@@ -276,7 +276,9 @@ def test_collector_switch_devices(page):
     row = dict(date="2026-01-01", provider="Codex", model="hidden", records=1,
                input_tokens=23, output_tokens=17)
     report = {"version": 1, "daily": [row]}
-    page.route("**/api/collector", lambda route: route.fulfill(json={"paired": True, "report": report}))
+    page.route(
+        "**/api/collector", lambda route: route.fulfill(json={"paired": True, "report": report})
+    )
     page.route("**/api/collector?slot=2", lambda route: route.fulfill(json={"paired": False}))
     page.route("**/api/collector/pair?slot=2", pending.append)
     open_setup(page, "https://localhost", wait_for_action="Load latest report")
@@ -532,3 +534,16 @@ def test_roi_scenario(page, demo, cost):
         field.fill(invalid)
         expect(panel).not_to_contain_text(re.compile("Time value|Infinity|NaN"))
         field.fill("80")
+
+
+def test_audit_demo(page, demo, database):
+    from sqlalchemy import text
+
+    path = "/api/export/users?from=2026-01-01&to=2026-01-02"
+    assert demo.get(path).status_code == 200
+    with database.connect() as conn:
+        assert conn.scalar(text("SELECT count(*) FROM security_events")) == 0
+    page.goto("http://localhost/security")
+    expect(page.get_by_text("Recent security events", exact=True)).to_be_visible()
+    expect(page.get_by_text("Organization-wide", exact=False).first).to_be_visible()
+    expect(page.get_by_text("No security events yet.")).to_be_visible()

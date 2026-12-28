@@ -64,6 +64,13 @@ function sampleOperations(): OperationsResponse {
 export async function apiGet(path: string, params: Filters = {}) {
   const route = decodeURIComponent(path.slice(5));
   if (route === "overview/operations") return sampleOperations();
+  if (route === "security/audit") {
+    return { events: [
+      { occurred_at: sample.date + "T11:45:00Z", actor: "alex@example.org", action: "collector.pair", status: 200 },
+      { occurred_at: sample.date + "T10:30:00Z", actor: "ingest", action: "ingest.budget", status: 401 },
+      { occurred_at: sample.date + "T09:00:00Z", actor: "sam@example.org", action: "export.users", status: 200 },
+    ] };
+  }
   const window = sample[params.days ?? period(params.from,params.to)] as Records;
   let key = route;
   if (route === "extra-usage") key += "/" + params.days;

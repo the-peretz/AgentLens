@@ -11,6 +11,7 @@ import type {
   SecurityIdentityResponse,
   SecurityInventoryRow,
 } from "../api/types";
+import { AuditLog } from "../components/AuditLog";
 import { PostureBoard } from "../components/security/PostureBoard";
 import { GroupFilter } from "../components/GroupFilter";
 import { Badge } from "../components/ui/Badge";
@@ -422,6 +423,7 @@ export function Security() {
       </div>
       {content}
       <Identity />
+      <AuditLog />
     </div>
   );
 }

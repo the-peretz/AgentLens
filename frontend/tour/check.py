@@ -74,6 +74,12 @@ with sync_playwright() as pw:
         }.items():
             visit(label)
             expect(workspace).to_contain_text(content)
+            if label == "Security":
+                events = workspace.get_by_role("table", name="Recent security events")
+                expect(events).to_contain_text("collector.pair")
+                workspace.get_by_role("searchbox", name="Search security events").fill("401")
+                expect(events).to_contain_text("ingest.budget")
+                expect(events).not_to_contain_text("collector.pair")
             if label == "Impact":
                 page.get_by_label("Minutes saved per PR").fill("15")
                 page.get_by_label("Hourly value (USD)").fill("80")

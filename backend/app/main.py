@@ -8,21 +8,20 @@ from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.exceptions import HTTPException
-from starlette.requests import Request
 from starlette.middleware.trustedhost import TrustedHostMiddleware
-from app.boundary import IdentityBoundary
+from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.api import (
     analytics,
+    collector,
     cowork,
     export,
     extra_usage,
     findings,
     groups,
-    collector,
     ingest,
     me,
     model_usage,
@@ -36,6 +35,8 @@ from app.api import (
     usage,
     users,
 )
+from app.audit import AuditMiddleware
+from app.boundary import IdentityBoundary
 from app.config import get_settings
 from app.mcp.oauth.settings import validate_mcp_oauth_settings
 from app.mcp.oauth.upstream import UpstreamUnavailable
@@ -120,10 +121,13 @@ def create_app(
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         from sqlalchemy import text
+
         from app.db import get_engine
 
         with get_engine().connect() as conn:
-            demo_database = conn.scalar(text("SELECT to_regclass('agentlens_demo_marker') IS NOT NULL"))
+            demo_database = conn.scalar(
+                text("SELECT to_regclass('agentlens_demo_marker') IS NOT NULL")
+            )
             if demo_database != settings.agentlens_demo:
                 raise RuntimeError("Use separate databases for team and demo mode")
         from app.retention import retention
@@ -149,6 +153,8 @@ def create_app(
         small_body_limit_bytes=settings.small_body_limit_bytes,
     )
 
+    if not settings.agentlens_demo:
+        app.add_middleware(AuditMiddleware, scim_enabled=settings.scim_enabled)
     app.add_middleware(IdentityBoundary, settings=settings)
     if settings.agentlens_demo:
         app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1"])

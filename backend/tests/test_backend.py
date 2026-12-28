@@ -320,3 +320,107 @@ def test_operations_summary(database):
         )
         assert rollover["budget"]["spent_usd"] == 0
         db.rollback()
+
+
+AUDIT = "/api/security/audit"
+
+
+@pytest.fixture
+def security(monkeypatch):
+    monkeypatch.setattr(get_settings(), "security_emails", "security@example.org")
+    return identity("security")
+
+
+def test_audit_permissions_and_safe_events(client, security, monkeypatch):
+    for viewer in ("member", "admin"):
+        assert client.get(AUDIT, headers=identity(viewer)).status_code == 403
+    before = client.get(AUDIT, headers=security).json()["events"]
+    assert client.post(PAIR).status_code == 401
+    assert client.post(PAIR, headers={**identity("member"), "Origin": "invalid"}).status_code == 403
+    assert client.get("/api/export/private-path", headers=security).status_code == 404
+    token = pair(client, "AUDITED")
+    actor = identity("audited")
+    assert client.delete(COLLECTOR, headers=actor).status_code == 200
+    assert client.post("/api/seats/upload", headers=actor).status_code == 403
+    assert client.post("/api/extra-usage/upload", headers=actor).status_code == 403
+    monkeypatch.setattr(get_settings(), "ingest_bearer_token", "valid")
+    spoof = {**identity("spoofed"), **bearer(token)}
+    assert (
+        client.post(
+            "/api/ingest/budget?secret=query-secret",
+            headers=spoof,
+            json={"secret": "payload-secret"},
+        ).status_code
+        == 401
+    )
+    assert client.get("/api/export/users", headers=bearer(token)).status_code == 401
+    path = "/api/export/users?from=2026-01-01&to=2026-01-02"
+    assert client.get(path, headers=actor).status_code == 200
+    response = client.get(AUDIT, headers=security)
+    for marker in (token, "spoofed", "payload-secret", "private-path", "query-secret"):
+        assert marker not in response.text
+    events = response.json()["events"]
+    assert events[7:] == before[:93]
+    assert all(set(e) == {"occurred_at", "actor", "action", "status"} for e in events)
+    assert [(e["actor"], e["action"], e["status"]) for e in events[:7]] == [
+        ("audited@example.org", "export.users", 200),
+        ("bearer", "export.users", 401),
+        ("ingest", "ingest.budget", 401),
+        ("audited@example.org", "extra-usage.upload", 403),
+        ("audited@example.org", "seats.upload", 403),
+        ("audited@example.org", "collector.revoke", 200),
+        ("audited@example.org", "collector.pair", 200),
+    ]
+
+
+def test_audit_scim_rejection(database, monkeypatch, security):
+    from app.main import create_app
+
+    monkeypatch.setattr(get_settings(), "scim_enabled", True)
+    monkeypatch.setattr(get_settings(), "scim_bearer_token", "valid")
+    with TestClient(create_app(), base_url=ORIGIN, client=("127.0.0.1", 4180)) as http:
+        assert (
+            http.delete("/scim/v2/Users/private-id", headers=identity("spoofed")).status_code == 401
+        )
+        event = http.get(AUDIT, headers=security).json()["events"][0]
+        assert event["action"] == "scim.users.delete"
+        assert event["actor"] == "scim"
+        assert event["status"] == 401
+
+
+def test_audit_retention_and_order(client, database, security, monkeypatch):
+    monkeypatch.setattr(get_settings(), "retention_days", 1)
+    midnight = dt.datetime.combine(dt.datetime.now(dt.UTC).date(), dt.time.min, dt.UTC)
+    with Session(database) as db, db.begin():
+        old = m.SecurityEvent(
+            occurred_at=midnight - dt.timedelta(seconds=1),
+            actor="expired",
+            action="collector.pair",
+            status=200,
+        )
+        db.add(old)
+        db.flush()
+        expired_id = old.id
+    assert "expired" not in client.get(AUDIT, headers=security).text
+    prune(1)
+    with Session(database) as db, db.begin():
+        assert db.get(m.SecurityEvent, expired_id) is None
+        now = dt.datetime.now(dt.UTC)
+        db.add_all(
+            m.SecurityEvent(occurred_at=now, actor=str(i), action="collector.pair", status=200)
+            for i in range(101)
+        )
+    events = client.get(AUDIT, headers=security).json()["events"]
+    assert [e["actor"] for e in events] == [str(i) for i in range(100, 0, -1)]
+
+
+def test_audit_write_failure_preserves_response(client, monkeypatch, caplog):
+    from app import audit
+
+    def fail(*args):
+        raise RuntimeError("sensitive database detail")
+
+    monkeypatch.setattr(audit, "record", fail)
+    pair(client, "auditfailure")
+    assert "Security event write failed" in caplog.text
+    assert "sensitive database detail" not in caplog.text

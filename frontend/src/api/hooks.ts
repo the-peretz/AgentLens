@@ -713,3 +713,17 @@ export function useSubagentUser(email: string, range: Range) {
     retry,
   });
 }
+
+export interface AuditEvent {
+  occurred_at: string;
+  actor: string;
+  action: string;
+  status: number;
+}
+
+export function useSecurityAudit() {
+  return useQuery({
+    queryKey: ["security-audit"],
+    queryFn: () => apiGet<{ events: AuditEvent[] }>("/api/security/audit"),
+  });
+}

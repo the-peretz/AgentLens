@@ -43,6 +43,9 @@ def prune(days: int) -> None:
                 "session_model_usage", "session_activity", "org_switches"
             }:
                 db.execute(delete(table).where(table.c.date < first))
+        db.execute(delete(m.SecurityEvent).where(
+            m.SecurityEvent.occurred_at < midnight.replace(tzinfo=dt.UTC)
+        ))
         db.execute(delete(m.RollupRun).where(m.RollupRun.run_date < first))
         end = func.coalesce(m.SessionSummary.ended_at, m.SessionSummary.started_at)
         db.execute(delete(m.SessionSummary).where(end < midnight))
@@ -76,7 +79,9 @@ async def maintain(days: int) -> None:
             continue
         now = dt.datetime.now(dt.UTC)
         tomorrow = now.date() + dt.timedelta(days=1)
-        await asyncio.sleep((dt.datetime.combine(tomorrow, dt.time.min, dt.UTC) - now).total_seconds())
+        await asyncio.sleep(
+            (dt.datetime.combine(tomorrow, dt.time.min, dt.UTC) - now).total_seconds()
+        )
 
 
 @asynccontextmanager

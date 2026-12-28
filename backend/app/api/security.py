@@ -2,9 +2,13 @@ import datetime as dt
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.deps import DateRange, DateRangeDep, GroupEmailsDep, get_db
+from app.config import get_settings
+from app.models import SecurityEvent
+from app.retention import cutoff
 from app.services import security as security_svc
 from app.services import security_findings as findings_svc
 from app.viewer import require_security
@@ -49,3 +53,15 @@ def identity(db: Session = Depends(get_db)) -> dict[str, Any]:
 def board(rng: DateRange = DateRangeDep, db: Session = Depends(get_db)) -> dict[str, Any]:
     now = dt.datetime.now(dt.UTC).replace(tzinfo=None)
     return findings_svc.security_board(db, until=rng.to, now=now)
+
+
+@router.get("/audit")
+def audit(db: Session = Depends(get_db)) -> dict[str, Any]:
+    event = SecurityEvent
+    stmt = select(event.occurred_at, event.actor, event.action, event.status)
+    days = get_settings().retention_days
+    if days:
+        first = dt.datetime.combine(cutoff(days), dt.time.min, dt.UTC)
+        stmt = stmt.where(event.occurred_at >= first)
+    stmt = stmt.order_by(event.occurred_at.desc(), event.id.desc()).limit(100)
+    return {"events": [dict(row) for row in db.execute(stmt).mappings()]}
