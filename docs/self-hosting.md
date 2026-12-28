@@ -109,9 +109,17 @@ MONTHLY_CLI_BUDGET_USD=1000
 
 The default of zero disables budget alerts. Alerts do not stop spending or send external messages.
 
-### PR return scenarios
+## Dashboard views
 
-In **Impact**, admins can enter estimated minutes saved per PR and an hourly value in USD. Both inputs stay in the page. The selected period determines the number of PRs Claude opened and the cost of their associated sessions. A session linked to several PRs contributes its cost once. The calculation uses the full summary, even when the list shows only the latest 500 PRs.
+Open **Overview → Customize** to rearrange sections or hide the ones you rarely use. Save a named view to return to a layout, date range and group. Saved dates are fixed. If a group is unavailable when you apply the view, the dashboard shows all groups and displays a notice. **Reset layout** restores the default order and visibility. Saved views belong to your account in the current browser profile. Clearing site data removes them. With storage blocked, changes last until you leave Overview. Anyone with access to that profile can inspect view names and filter values, so keep sensitive information out of names.
+
+## Pull request search
+
+Choose a period and open **Pull requests**. Search for a title, repository, author email, GitHub login, ticket key or PR number such as `#42`. With more than 500 PRs, AgentLens searches the selected period on the server. Use **Next results** to see the next 25 matches. Column sorting applies to the current server page. Search terms may appear in reverse proxy query logs. The summary always describes the full period.
+
+## PR return scenarios
+
+In **Impact**, admins can enter estimated minutes saved per PR and an hourly value in USD. Both inputs stay in the page. The selected period determines the number of PRs Claude opened and the cost of their associated sessions. A session linked to several PRs contributes its cost once. The calculation uses the full summary, regardless of which search results are visible.
 
 For example, 10 PRs at 15 minutes saved each and $80 per hour imply $200 of time value. With $100 of recorded PR session cost, that gives $100 net value and 100% estimated return. Breaking even requires 7.5 minutes saved per PR. The return percentage is undefined at zero cost. A scenario requires at least one linked session. Incomplete session coverage can understate cost and inflate estimated returns.
 

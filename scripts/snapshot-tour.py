@@ -57,7 +57,7 @@ try:
             "PUBLIC_BASE_URL=http://localhost",
             "-e",
             "DATABASE_URL=postgresql+psycopg://postgres@db/postgres",
-            "ghcr.io/the-peretz/agentlens:v0.1.0",
+            "ghcr.io/the-peretz/agentlens:v0.2.0",
             "sh",
             "-ec",
             "alembic upgrade head >&2 && python -m app.demo >&2 && python -",

@@ -62,18 +62,18 @@ The demo binds to loopback and shows both administrator and security views. It i
 
 ### Run the published container
 
-Run these commands from the repository root with the [current Compose override](compose.image.yml). Docker selects Linux ARM64 on Apple Silicon and Linux amd64 on Intel and AMD systems. If you downloaded the original v0.1.0 source archive, replace its amd64-only override with the [release attachment](https://github.com/the-peretz/AgentLens/releases/download/v0.1.0/compose.image.yml).
+Run these commands from the repository root with the [current Compose override](compose.image.yml). Docker selects Linux ARM64 on Apple Silicon and Linux amd64 on Intel and AMD systems. Use the Compose files from the same release as the image. For team upgrades, read the [migration notes](docs/releases/v0.2.0.md#upgrading) first.
 
 ```sh
-docker pull ghcr.io/the-peretz/agentlens:v0.1.0
+docker pull ghcr.io/the-peretz/agentlens:v0.2.0
 docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build
 ```
 
-For offline image loading, download the archive and matching checksum from the [release assets](https://github.com/the-peretz/AgentLens/releases/tag/v0.1.0). Use `arm64` for Apple Silicon or `amd64` for Intel and AMD. Compose still needs the PostgreSQL and Python images.
+For offline image loading, download the archive and matching checksum from the [release assets](https://github.com/the-peretz/AgentLens/releases/tag/v0.2.0). Use `arm64` for Apple Silicon or `amd64` for Intel and AMD. Compose still needs the PostgreSQL and Python images.
 
 ```sh
 arch=arm64
-archive="agentlens-v0.1.0-linux-$arch.tar.gz"
+archive="agentlens-v0.2.0-linux-$arch.tar.gz"
 shasum -a 256 -c "$archive.sha256" && docker load -i "$archive"
 docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pull missing
 ```
@@ -82,12 +82,12 @@ docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pul
 
 | Area | Views and actions |
 | --- | --- |
-| Overview | Filter by date and group, compare daily cost, tokens, API errors and adoption |
+| [Overview](docs/self-hosting.md#dashboard-views) | Rearrange or hide sections, save layouts with date and group filters, and compare cost, tokens, errors and adoption |
 | [Admin monitoring](docs/self-hosting.md#data-freshness-and-budget-alerts) | Check daily data coverage, paired device uploads and monthly CLI spending alerts |
 | [PR return scenarios](docs/self-hosting.md#pr-return-scenarios) | Explore break-even minutes per PR and estimated return using your own assumptions in [Impact](https://the-peretz.github.io/AgentLens/#/impact) |
 | Users and sessions | Explore individual activity, session timelines, models, Desktop usage and exports |
 | Skills and subagents | Inspect skill success, duration, tokens, costs and flow graphs. Compare subagents by type and user |
-| Repositories and impact | Search pull requests by number, title, repository, author or ticket and trace the sessions behind each change |
+| Repositories and impact | Search the entire selected period by PR number, title, repository, author or ticket and trace the sessions behind each change |
 | Findings and Security | Review identity mismatches, tool and MCP activity, and [recent security events](docs/self-hosting.md#security-event-history) |
 | MCP | Inspect server connections, failures and disconnects. Connect an MCP client to 15 analytics tools |
 | Administration | Upload membership and spending snapshots, see seat adoption, overlapping seats and extra usage |
@@ -101,6 +101,10 @@ docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pul
 [Overview](https://the-peretz.github.io/AgentLens/) shows collector activity, CLI history coverage and monthly budget alerts. The public demo uses fictional device counts and an $800 budget.
 
 ![Overview showing CLI data coverage, collector activity and a budget warning](docs/images/operations.png)
+
+Choose **Overview → Customize** to reorder sections and save a view with the selected dates and group. Views stay in your browser.
+
+![Overview customization with a saved Product team review](docs/images/dashboard-views.png)
 
 In [Impact](https://the-peretz.github.io/AgentLens/#/impact), try entering 5 minutes saved per PR and $75 per hour. The estimate uses your assumptions and the cost of distinct sessions linked to PRs.
 

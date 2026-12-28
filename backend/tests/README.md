@@ -16,3 +16,17 @@ On Linux, add `--with-deps` to the Playwright installation command if the host l
 Run only the API and database checks with `uv run --locked python -m pytest -q tests/test_backend.py`. This subset needs neither a frontend build nor a browser installation.
 
 The tests create disposable PostgreSQL 16 instances with Testcontainers and apply Alembic migrations. They ignore local app settings and never need a team database or credentials. Chromium loads the built frontend through the FastAPI test client. The browser fixture rejects external requests and unexpected writes. Setup form tests use fictional values and remove downloaded files.
+
+## Release checks
+
+To exercise full-period PR search and browser-local dashboard views, run `uv run --locked python -m pytest -q -k 'pull_request or dashboard_view'` from `backend` after building the app. The search fixture includes 505 PRs on one day plus a PR outside that day. Browser checks cover failed-page recovery, restoring filters, viewer isolation, cross-tab edits and blocked storage.
+
+For the synthetic demo, run these from the project root after installing the same dependencies.
+
+```sh
+npm --prefix frontend run build:tour
+cd backend
+uv run --locked python ../frontend/tour/check.py
+```
+
+The demo check serves the static files inside Chromium's request handler. It needs no API, database or listening port.
