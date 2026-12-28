@@ -45,7 +45,7 @@ return {"events": [dict(occurred_at=e.occurred_at, actor=e.actor, action=e.actio
 
 ### Task 3: Scheduled reports
 
-**Files** — `backend/app/integrations/reports.py`, `backend/tests/test_reports.py`, `compose.team.yml`, `.env.example`, `scripts/jobs.crontab`.
+**Files** — `backend/app/integrations/reports.py`, `backend/tests/test_reports.py`, `compose.team.yml`, `.env.example`, `scripts/jobs.crontab`, `deploy/helm/agentlens/values.yaml`, `deploy/helm/agentlens/templates/slack.yaml`.
 
 - [ ] Use fake delivery clients and existing database fixture. Run `cd backend && uv run --locked python -m pytest tests/test_reports.py -q` before implementation expecting failure. Test window boundaries, disabled and dry runs, both delivery types, failures, no credentials or personal data in reports or error logs.
 - [ ] Add a CLI `python -m app.integrations.reports --days 7` defaulting to preview. Require explicit `--send` and channel selection. For each selected channel send a single aggregate report for the last 1–31 complete UTC days. Include CLI active users, sessions, tokens, spend and history coverage plus current monthly budget status from operations_summary. No personal rows. Use existing WebApiSlackClient and Python EmailMessage with authenticated SMTP over verified TLS, timeouts and one configured private recipient or distribution address.
@@ -59,6 +59,7 @@ with smtplib.SMTP_SSL(host, port, timeout=20, context=ssl.create_default_context
     smtp.send_message(message)
 ```
 
+- [ ] Mirror the existing opt-in UTC Helm jobs for Slack and email using `slackReport` and `emailReport` settings. Keep the existing digest and revocation jobs intact. Render each new channel as a separate job with 1–31 day validation and the same CLI as cron. Confirm `helm template demo deploy/helm/agentlens --set image=example.invalid/test:local` omits both, then pass `--set slackReport.enabled=true,emailReport.enabled=true` to verify two jobs.
 - [ ] Expose team environment settings, disabled by default. Provide commented weekly cron examples for each delivery with independent exit status. Never send real messages or modify running schedules. Run tests expecting green. Stage named files and commit with `git commit -m "Add opt-in scheduled Slack and email reports"`.
 
 ### Integration
