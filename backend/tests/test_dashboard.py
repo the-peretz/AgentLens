@@ -467,6 +467,9 @@ def test_pull_request_search_truncated(page, demo):
         term = params.get("q", [""])[0]
         offset = int(params["offset"][0])
         requests.append((term, offset))
+        if offset and requests.count((term, offset)) == 1:
+            route.fulfill(status=503, json={"detail": "Unavailable"})
+            return
         matches = [{**rows[0], "title": "Older result"}] if term or offset else rows
         route.fulfill(json={"pull_requests": matches, "total": 1 if term else 26})
 
@@ -474,10 +477,14 @@ def test_pull_request_search_truncated(page, demo):
     page.route("**/api/pull-requests/search?*", search)
     open_pull_requests(page)
     page.get_by_role("button", name="Next results").click()
+    retry = page.get_by_role("button", name="Retry", exact=True)
+    expect(retry).to_be_visible()
+    expect(page.get_by_role("button", name="Previous results")).to_be_enabled()
+    retry.click()
     expect(page.get_by_text("Older result", exact=True)).to_be_visible()
     page.get_by_role("searchbox", name="Search pull requests").fill(" OLDER ")
     expect(page.locator("main").get_by_role("status")).to_have_text("1 of 26 pull requests")
-    assert requests == [("", 0), ("", 25), ("older", 0)]
+    assert requests == [("", 0), ("", 25), ("", 25), ("older", 0)]
     page.get_by_role("button", name="Clear search").click()
     expect(page.get_by_text("Older result", exact=True)).to_have_count(0)
 

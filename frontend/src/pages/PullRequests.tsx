@@ -79,7 +79,12 @@ function SearchableList({ data, range }: {
               ? "Searching…"
               : `${count} of ${remote ? data.summary.prs : rows.length} pull requests`}
         </span>
-        {remote && count !== undefined && count > PR_PAGE_SIZE && (
+        {failed && (
+          <button type="button" className="text-accent" onClick={() => query.refetch()}>
+            Retry
+          </button>
+        )}
+        {remote && (offset > 0 || (count !== undefined && count > PR_PAGE_SIZE)) && (
           <div className="flex flex-wrap items-center gap-3">
             <button
               type="button"
@@ -89,16 +94,20 @@ function SearchableList({ data, range }: {
             >
               Previous results
             </button>
-            {offset + 1}–{offset + matches.length} of {count}
-            <button
-              type="button"
-              disabled={offset + PR_PAGE_SIZE >= count}
-              onClick={() => setOffset(offset + PR_PAGE_SIZE)}
-              className="text-accent disabled:text-faint"
-            >
-              Next results
-            </button>
-            <span>Column sorting applies to this page.</span>
+            {!failed && count !== undefined && (
+              <>
+                {offset + 1}–{offset + matches.length} of {count}
+                <button
+                  type="button"
+                  disabled={offset + PR_PAGE_SIZE >= count}
+                  onClick={() => setOffset(offset + PR_PAGE_SIZE)}
+                  className="text-accent disabled:text-faint"
+                >
+                  Next results
+                </button>
+                <span>Column sorting applies to this page.</span>
+              </>
+            )}
           </div>
         )}
       </div>

@@ -364,6 +364,7 @@ export const PR_PAGE_SIZE = 25;
 
 export function usePullRequestSearch(range: Range, q: string, offset: number, enabled: boolean) {
   return useQuery({
+    retry: false,
     queryKey: ["pull-requests-search", range.from, range.to, q, offset],
     queryFn: () =>
       apiGet<Pick<PullRequestsResponse, "pull_requests"> & { total: number }>(
