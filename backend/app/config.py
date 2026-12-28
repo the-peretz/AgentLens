@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     scim_enabled: bool = False
     scim_bearer_token: str = ""
     ingest_bearer_token: str = ""
+    otlp_bearer_token: str = ""
     max_body_bytes: int = 5_242_880
     small_body_limit_bytes: int = 65_536
     public_base_url: str = "http://localhost:8000"
@@ -69,10 +70,13 @@ class Settings(BaseSettings):
             self.database_url = f"postgresql+psycopg://agentlens:{password}@db/agentlens"
         if not self.database_url:
             raise ValueError("Supply DATABASE_URL or DATABASE_PASSWORD_FILE")
-        credentials = [self.scim_bearer_token, self.mcp_bearer_token, self.ingest_bearer_token]
+        credentials = [
+            self.scim_bearer_token, self.mcp_bearer_token,
+            self.ingest_bearer_token, self.otlp_bearer_token,
+        ]
         supplied = [t for t in credentials if t]
         if len(set(supplied)) != len(supplied) or any(t.strip() != t for t in supplied):
-            raise ValueError("SCIM, MCP and ingest tokens must be distinct without whitespace")
+            raise ValueError("Tokens must be distinct without whitespace")
         if any(t == "REPLACE_ME" for t in supplied):
             raise ValueError("Do not use placeholder credentials")
         if self.agentlens_demo:

@@ -15,6 +15,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -889,3 +890,15 @@ class SecurityEvent(Base):
     actor: Mapped[str] = mapped_column(String(320))
     action: Mapped[str] = mapped_column(String(64))
     status: Mapped[int] = mapped_column(Integer)
+
+
+class NativeObservation(Base):
+    __tablename__ = "daily_native_observations"
+
+    fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
+    date: Mapped[dt.date] = mapped_column(Date, index=True)
+    occurred_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    signal: Mapped[str] = mapped_column(String(8))
+    name: Mapped[str] = mapped_column(String(48))
+    session_hash: Mapped[str | None] = mapped_column(String(64))
+    measures: Mapped[dict] = mapped_column(JSONB)

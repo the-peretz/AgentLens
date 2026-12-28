@@ -17,7 +17,9 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from app.auth import ingest_token_error
 from app.viewer import request_is_admin
 
-SMALL_BODY_PATHS = frozenset({"/register", "/token", "/revoke", "/api/ingest/budget", "/api/collector/snapshot"})
+SMALL_BODY_PATHS = frozenset(
+    {"/register", "/token", "/revoke", "/api/ingest/budget", "/api/collector/snapshot"}
+)
 BODY_TOO_LARGE_DETAIL = "request body too large"
 logger = logging.getLogger(__name__)
 
@@ -113,7 +115,9 @@ class IngestTokenMiddleware:
             await self.app(scope, receive, send)
             return
         authorization = Headers(scope=scope).get("authorization")
-        error = ingest_token_error(authorization)
+        error = ingest_token_error(
+            authorization, otlp=scope["path"].startswith("/api/ingest/otlp/")
+        )
         if error is None:
             await self.app(scope, receive, send)
             return

@@ -25,6 +25,7 @@ from app.api import (
     ingest,
     me,
     model_usage,
+    otlp,
     overview,
     pull_requests,
     seats,
@@ -198,6 +199,7 @@ def create_app(
     app.include_router(subagents.router)
     app.include_router(collector.router)
     app.include_router(ingest.router)
+    app.include_router(otlp.router)
 
     if settings.scim_enabled:
         app.include_router(scim_router)

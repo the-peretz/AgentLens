@@ -86,9 +86,10 @@ def require_export_identity(
     )
 
 
-def ingest_token_error(authorization: str | None) -> tuple[int, str] | None:
+def ingest_token_error(authorization: str | None, *, otlp: bool = False) -> tuple[int, str] | None:
     """Return the auth failure for an ingest request, or None when authorized."""
-    expected = get_settings().ingest_bearer_token.strip()
+    settings = get_settings()
+    expected = (settings.otlp_bearer_token if otlp else settings.ingest_bearer_token).strip()
     if not expected or expected == "REPLACE_ME":
         return 503, "ingest disabled"
 
