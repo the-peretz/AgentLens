@@ -1,0 +1,1 @@
+import{b as a,j as r,E as t,T as l}from"./index-2GkeIVHl.js";function o({query:e,children:s}){return a().has("pull-requests")?e.data?r.jsx(r.Fragment,{children:s(e.data)}):e.isError?r.jsx(t,{label:"Couldn't load PRs",className:"py-6"}):r.jsx(l,{rows:3}):null}export{o as C};
