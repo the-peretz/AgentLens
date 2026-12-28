@@ -36,7 +36,7 @@ Run these commands in a virtual environment and replace the example path with yo
 
 For [automatic background collection](collector/README.md#automatic-background-collection) on macOS or Linux, open **Activity → Personal usage → Collector setup**. Choose your sources, then copy the install, configure and run commands into your terminal. Adjust the example paths before running configure. It replaces earlier settings.
 
-Open `~/.config/agentlens/report.json` on the same page to view your results. Reports stay on the device by default. For team sync, pair a device before copying the configure command. Enter the token only at the terminal prompt. You can schedule hourly scans with cron. Cursor requires a refreshed usage CSV.
+Open `~/.config/agentlens/report.json` on the same page to view your results. Reports stay on the device by default. For team sync, choose a separate [device slot](docs/self-hosting.md#device-uploads) for each of up to five machines and pair it before copying the configure command. Enter the token only at the terminal prompt. You can schedule hourly scans with cron. Cursor requires a refreshed usage CSV.
 
 <details>
 <summary>Preview collector setup</summary>

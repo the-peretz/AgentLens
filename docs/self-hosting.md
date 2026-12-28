@@ -24,7 +24,11 @@ Clear the issuer for Google and GitHub. Separate from team login, **Connections*
 
 ### Device uploads
 
-[Schedule the collector](../collector/README.md#automatic-background-collection) and pair under **Personal usage**. The proxy passes only POST requests on `/api/collector/snapshot` to the device handler without a browser session. Preserve Authorization and exclude credentials and request bodies from ingress logs. One hashed device credential per user permits replacing that user's daily snapshot for 90 days. Expired devices are rejected and removed on the next collector status read. Revoke to delete immediately. Database backups may retain older snapshots. These personal reports remain separate from fleet analytics.
+[Schedule the collector](../collector/README.md#automatic-background-collection) and pair under **Personal usage**. The proxy passes only POST requests on `/api/collector/snapshot` to the device handler without a browser session. Preserve Authorization and exclude credentials and request bodies from ingress logs. Each account has five numbered device slots. Existing pairings and saved reports move to Device 1 on upgrade, and clients that omit the slot continue to use Device 1. Select a different slot on each machine. Each token is valid for 90 days and can only replace that device's snapshot. AgentLens stores a hash of the token.
+
+Use the device selector to load one report at a time. Keeping reports separate avoids counting a session twice when two machines share files. Revoking a device removes only that pairing and its snapshot. Revoke the old slot before reusing it for another machine. Expired devices are rejected and removed on the next collector status read. Database backups may retain older snapshots. These personal reports remain separate from fleet analytics.
+
+Back up the database before upgrading. Rolling back the device migration is blocked while slots 2–5 contain pairings. Save any reports you need before revoking those slots.
 
 ## Server-side retention
 
