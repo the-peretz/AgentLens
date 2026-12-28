@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useSearchParams } from "react-router";
 import { useGroups } from "../api/hooks";
@@ -7,7 +7,7 @@ import {
   labels,
   loadPreferences,
   savePreferences,
-  type Preferences,
+  type Layout,
   type Section,
   type View,
 } from "../lib/dashboardViews";
@@ -42,13 +42,39 @@ export function DashboardViews({ viewerKey, filter, children }: Props) {
   const sections = layout.order.filter((id) => isAdmin || id !== "operations");
   const visible = sections.filter((id) => !layout.hidden.includes(id));
 
-  function update(changes: Partial<Preferences>, message = "") {
-    const next = { ...preferences, ...changes };
+  useEffect(() => {
+    if (!viewerKey || !persistent) return;
+    function sync(event: StorageEvent) {
+      if (event.key !== viewerKey && event.key !== null) return;
+      const latest = loadPreferences(viewerKey);
+      if (latest.persistent) setState(latest);
+    }
+    window.addEventListener("storage", sync);
+    return () => window.removeEventListener("storage", sync);
+  }, [viewerKey, persistent]);
+
+  function update(
+    change: { layout: Layout } | { add: View } | { remove: string },
+    message = "",
+  ) {
+    // A storage event from another tab may still be queued at click time.
+    const latest = persistent ? loadPreferences(viewerKey) : null;
+    const next = { ...(latest?.persistent ? latest.preferences : preferences) };
+    if ("layout" in change) next.layout = change.layout;
+    else if ("remove" in change) {
+      next.views = next.views.filter((view) => view.name !== change.remove);
+    } else if (next.views.some((view) => view.name === change.add.name)) {
+      setState({ preferences: next, persistent });
+      return false;
+    } else {
+      next.views = [...next.views, change.add];
+    }
     setState({
       preferences: next,
       persistent: savePreferences(viewerKey, next),
     });
     setNotice(message);
+    return true;
   }
 
   function move(id: Section, offset: number) {
@@ -153,13 +179,10 @@ export function DashboardViews({ viewerKey, filter, children }: Props) {
               onSubmit={(event) => {
                 event.preventDefault();
                 if (!trimmed || duplicate) return;
-                update({
-                  views: [
-                    ...views,
-                    { name: trimmed, layout, from, to, group: group || null },
-                  ],
+                const added = update({
+                  add: { name: trimmed, layout, from, to, group: group || null },
                 });
-                setName("");
+                if (added) setName("");
               }}
             >
               <input
@@ -199,9 +222,7 @@ export function DashboardViews({ viewerKey, filter, children }: Props) {
                 <button
                   className={icon}
                   aria-label={`Delete ${view.name}`}
-                  onClick={() =>
-                    update({ views: views.filter((item) => item !== view) })
-                  }
+                  onClick={() => update({ remove: view.name })}
                 >
                   <Trash2 size={15} />
                 </button>

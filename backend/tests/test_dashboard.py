@@ -659,3 +659,34 @@ def test_dashboard_view_storage_denied(page):
     page.get_by_role("checkbox", name="Today").uncheck()
     expect(page.get_by_text("Active users today", exact=True)).to_have_count(0)
     expect(page.get_by_text("Changes last until you leave Overview.")).to_be_visible()
+
+
+def test_dashboard_view_changes_from_another_tab(page):
+    page.goto("http://localhost/")
+    page.get_by_role("button", name="Customize").click()
+    page.get_by_label("View name").fill("Original")
+    page.get_by_role("button", name="Save view").click()
+    key = "agentlens:dashboard:v1:demo:demo@example.org"
+    with page.expect_popup() as popup:
+        page.evaluate("() => { window.open('about:blank') }")
+    other = popup.value
+    try:
+        other.evaluate("""key => {
+            const state = JSON.parse(localStorage.getItem(key));
+            state.views.push({...state.views[0], name: "New"});
+            localStorage.setItem(key, JSON.stringify(state));
+        }""", key)
+        expect(page.get_by_role("button", name="Apply New")).to_be_visible()
+        page.get_by_role("checkbox", name="Charts").uncheck()
+        other.evaluate("""key => {
+            const state = JSON.parse(localStorage.getItem(key));
+            state.views = state.views.filter(v => v.name !== "Original");
+            localStorage.setItem(key, JSON.stringify(state));
+        }""", key)
+        page.get_by_label("View name").fill("Final")
+        page.get_by_role("button", name="Save view").click()
+        assert other.evaluate(
+            "key => JSON.parse(localStorage.getItem(key)).views.map(v => v.name)", key
+        ) == ["New", "Final"]
+    finally:
+        other.close()
