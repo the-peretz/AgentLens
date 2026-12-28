@@ -798,3 +798,27 @@ def test_coverage_mixed_layout_migration(page):
     page.get_by_role("button", name="Customize").click()
     page.get_by_role("checkbox", name="Native Claude activity").uncheck()
     expect(section).to_have_count(0)
+
+
+def test_coverage_demo_is_read_only(page):
+    page.goto("http://localhost/telemetry-coverage")
+    expect(page.get_by_text("Read-only demo")).to_be_visible(timeout=2500)
+    expect(page.get_by_role("link", name="Team deployment guide")).to_have_attribute(
+        "href", re.compile(r"the-peretz/AgentLens/blob/main/docs/self-hosting.md$")
+    )
+    expect(page.get_by_text("Synthetic rollups", exact=False)).to_be_visible()
+    expect(page.locator("main")).not_to_contain_text("Enable the receiver")
+    expect(page.locator("main")).not_to_contain_text("Ask an administrator")
+
+
+def test_coverage_rollup_sources(page):
+    data = coverage_fixture(page)
+    data["native"]["logs"].update(
+        count=2, latest_at="2026-02-03T10:30:00Z", measures=dict(skills=1, subagents=1)
+    )
+    page.goto("http://localhost/telemetry-coverage?from=2026-02-01&to=2026-02-07")
+    main = page.locator("main")
+    expect(main).to_contain_text("Coralogix rollups", timeout=2500)
+    expect(main).to_contain_text("Skill activations")
+    expect(main).to_contain_text("Agent tool calls")
+    expect(main).not_to_contain_text("Connect a collector")

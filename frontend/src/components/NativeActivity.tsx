@@ -24,9 +24,9 @@ const fields = {
   sessions: "Session count",
   prompts: "Prompts",
   tool_calls: "Tool calls",
-  skills: "Skills",
+  skills: "Skill activations",
   skill_calls: "Skill calls",
-  subagents: "Subagents",
+  subagents: "Agent tool calls",
   subagent_completions: "Subagent completions",
   mcp_connections: "MCP connections",
   mcp_failures: "MCP failures",
@@ -101,7 +101,7 @@ export function NativeActivity({ data, detail = false }: {
     >
       <p className="text-xs text-muted">
         Organization-wide · {from} – {to} UTC. Last activity covers all retained history.
-        {" "}Sources can overlap. Each signal is shown separately from other signals and collector rollups.
+        {" "}Sources can overlap. Each signal is shown separately from other signals and Coralogix rollups.
       </p>
       {shown.length === 0 && (
         <p className="text-sm text-muted">Waiting for the first native records. Check Coverage for setup steps.</p>
