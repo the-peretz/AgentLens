@@ -63,3 +63,16 @@ def pull_request_detail(
     if result is None:
         raise HTTPException(404, "unknown pull request")
     return result
+
+
+@router.get("/search")
+def search_pull_requests(
+    rng: DateRange = DateRangeDep,
+    q: str = Query("", max_length=300),
+    offset: int = Query(0, ge=0),
+    limit: int = Query(25, ge=1, le=500),
+    db: Session = Depends(get_db),
+) -> dict:
+    return pull_requests_svc.search_prs(
+        db, since=rng.from_, until=rng.to, q=q, offset=offset, limit=limit
+    )

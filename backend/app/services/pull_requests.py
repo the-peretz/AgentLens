@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from typing import NamedTuple
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, any_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.models import ClaudePullRequest, SessionActivity, SessionModelUsage, SessionSummary
@@ -365,3 +365,51 @@ def pr_detail(db: Session, pr_url: str) -> dict | None:
         for s in sessions
     ]
     return detail
+
+
+def search_prs(
+    db: Session, since: dt.date, until: dt.date, *, q: str, offset: int, limit: int
+) -> dict:
+    """Search the whole period, attributing sessions only for this page."""
+    pr = ClaudePullRequest
+    scope = (
+        pr.created_at >= dt.datetime.combine(since, dt.time.min),
+        pr.created_at < dt.datetime.combine(until + dt.timedelta(days=1), dt.time.min),
+    )
+    term = q.strip().lower()
+    allow = project_allowlist()
+    if term:
+        # Only extracted ticket keys are searchable on branches. Check candidates
+        # with the same project and position rules used to render each row.
+        branch_candidates = select(pr.pr_url, pr.head_branch).where(
+            *scope, pr.head_branch.icontains(term, autoescape=True)
+        )
+        tickets = [
+            url
+            for url, branch in db.execute(branch_candidates)
+            if any(term in key.lower() for key in pr_keys("", branch, allow=allow))
+        ]
+        fields = (pr.title, func.concat("#", pr.number), pr.repo, pr.user_email, pr.github_login)
+        match = or_(
+            *(field.icontains(term, autoescape=True) for field in fields),
+            pr.pr_url == any_(tickets),
+        )
+        scope = (*scope, match)
+
+    total = db.scalar(select(func.count()).select_from(pr).where(*scope))
+    page = (
+        select(pr)
+        .where(*scope)
+        .order_by(pr.created_at.desc(), pr.pr_url.desc())
+        .offset(offset)
+        .limit(limit)
+    )
+    prs = list(db.scalars(page))
+    behind = behind_many(db, prs)
+    ids = sorted({s.session_id for sessions in behind.values() for s in sessions})
+    models = load_models(db, ids)
+    activity = load_activity(db, ids)
+    return {
+        "pull_requests": [_pr_row(p, behind[p.pr_url], models, activity, allow) for p in prs],
+        "total": total,
+    }

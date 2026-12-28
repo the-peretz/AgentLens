@@ -360,6 +360,20 @@ export function usePullRequests(
   });
 }
 
+export const PR_PAGE_SIZE = 25;
+
+export function usePullRequestSearch(range: Range, q: string, offset: number, enabled: boolean) {
+  return useQuery({
+    queryKey: ["pull-requests-search", range.from, range.to, q, offset],
+    queryFn: () =>
+      apiGet<Pick<PullRequestsResponse, "pull_requests"> & { total: number }>(
+        "/api/pull-requests/search",
+        { from: range.from, to: range.to, q, offset, limit: PR_PAGE_SIZE },
+      ),
+    enabled,
+  });
+}
+
 /** `prUrl` is the PR's GitHub URL; the backend canonicalizes owner/repo casing. */
 export function usePullRequestDetail(prUrl: string) {
   const retry = useNoRetryOn4xx();

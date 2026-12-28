@@ -3,7 +3,7 @@
 import json
 import os
 import re
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fastapi.testclient import TestClient
@@ -421,7 +421,7 @@ def test_pull_request_search_as_member(page, demo):
             ticket_keys=["APP-512"],
             cost_usd=983.76,
         )
-        data["summary"]["prs"] = 42
+        data["summary"]["prs"] = 2
         route.fulfill(json=data)
 
     page.route("**/api/me", team_viewer)
@@ -429,12 +429,6 @@ def test_pull_request_search_as_member(page, demo):
     open_pull_requests(page)
     search = page.get_by_role("searchbox", name="Search pull requests")
     expect(search).to_be_visible()
-    expect(
-        page.get_by_text(
-            "Search covers the latest 2 of 42 pull requests. "
-            "Narrow the date range to see older results."
-        )
-    ).to_be_visible()
     main = page.locator("main")
     expect(main).not_to_contain_text(re.compile(r"cost|\$", re.I))
     table = page.get_by_role("table", name="PRs Claude opened")
@@ -447,11 +441,45 @@ def test_pull_request_search_as_member(page, demo):
     search.fill("983.76")
     expect(count).to_have_text("0 of 2 pull requests")
     expect(page.get_by_text("No matching pull requests.")).to_be_visible()
-    expect(main.get_by_text("42", exact=True)).to_be_visible()
+    expect(main.get_by_text("2", exact=True).first).to_be_visible()
     page.get_by_role("button", name="Clear search").click()
     expect(search).to_have_value("")
     expect(links).to_have_count(2)
     expect(count).to_have_text("2 of 2 pull requests")
+
+
+def test_pull_request_search_truncated(page, demo):
+    requests = []
+    rows = []
+
+    def summary(route):
+        data = demo.get(route.request.url).json()
+        rows[:] = [
+            {**data["pull_requests"][0], "pr_url": f"https://github.com/sample/repo/pull/{i}"}
+            for i in range(25)
+        ]
+        data["pull_requests"] = rows
+        data["summary"]["prs"] = 26
+        route.fulfill(json=data)
+
+    def search(route):
+        params = parse_qs(urlsplit(route.request.url).query)
+        term = params.get("q", [""])[0]
+        offset = int(params["offset"][0])
+        requests.append((term, offset))
+        matches = [{**rows[0], "title": "Older result"}] if term or offset else rows
+        route.fulfill(json={"pull_requests": matches, "total": 1 if term else 26})
+
+    page.route("**/api/pull-requests?*", summary)
+    page.route("**/api/pull-requests/search?*", search)
+    open_pull_requests(page)
+    page.get_by_role("button", name="Next results").click()
+    expect(page.get_by_text("Older result", exact=True)).to_be_visible()
+    page.get_by_role("searchbox", name="Search pull requests").fill(" OLDER ")
+    expect(page.locator("main").get_by_role("status")).to_have_text("1 of 26 pull requests")
+    assert requests == [("", 0), ("", 25), ("older", 0)]
+    page.get_by_role("button", name="Clear search").click()
+    expect(page.get_by_text("Older result", exact=True)).to_have_count(0)
 
 
 @pytest.mark.parametrize(

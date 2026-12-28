@@ -427,3 +427,47 @@ def test_audit_write_failure_preserves_response(client, monkeypatch, caplog):
     pair(client, "auditfailure")
     assert "Security event write failed" in caplog.text
     assert "sensitive database detail" not in caplog.text
+
+
+def test_pull_request_search(client, database):
+    date = dt.datetime(2020, 5, 1)
+    with Session(database) as db:
+        for number in range(1000, 1506):
+            target = number == 1001
+            db.add(
+                m.ClaudePullRequest(
+                    pr_url=f"https://github.com/example/project/pull/{number}",
+                    number=number,
+                    created_at=date - dt.timedelta(days=int(number == 1000)),
+                    session_id=str(number),
+                    title="Improve coverage by 5%" if target else "Regular change",
+                    repo="example/Portal" if target else "example/project",
+                    user_email="Reader@example.org" if target else "other@example.org",
+                    github_login="Portal-dev" if target else "",
+                    head_branch="feature/APP-512-update" if target else "",
+                )
+            )
+        db.commit()
+
+    def search(**params):
+        return client.get(
+            "/api/pull-requests/search",
+            headers=identity("member"),
+            params={"from": "2020-05-01", "to": "2020-05-01", **params},
+        )
+
+    first = search(limit=500)
+    assert first.status_code == 200
+    assert first.json()["total"] == 505
+    assert [r["number"] for r in first.json()["pull_requests"]] == list(range(1505, 1005, -1))
+    last = search(offset=500).json()
+    assert [r["number"] for r in last["pull_requests"]] == [1005, 1004, 1003, 1002, 1001]
+    assert search(offset=505).json() == {"total": 505, "pull_requests": []}
+    for term in (" COVERAGE ", "#1001", "example/PORTAL", "READER@", "portal-DEV", "app-512", "%"):
+        result = search(q=term).json()
+        assert result["total"] == 1
+        (row,) = result["pull_requests"]
+        assert row["number"] == 1001
+        assert row["cost_usd"] is None
+    for invalid in ({"limit": 0}, {"limit": 501}, {"offset": -1}, {"q": "x" * 301}):
+        assert search(**invalid).status_code == 422
