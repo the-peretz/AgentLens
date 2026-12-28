@@ -471,3 +471,27 @@ def test_pull_request_search(client, database):
         assert row["cost_usd"] is None
     for invalid in ({"limit": 0}, {"limit": 501}, {"offset": -1}, {"q": "x" * 301}):
         assert search(**invalid).status_code == 422
+
+
+def test_telemetry_visibility(database):
+    from app.services.telemetry import available_signals
+
+    with Session(database) as db:
+        for model in (m.DailySkillStats, m.ClaudePullRequest, m.SessionSummary, m.DailyUserStats):
+            db.query(model).delete()
+        db.add(m.DailyUserStats(date=dt.date(2026, 1, 1), user_email="a@example.org",
+                                sessions=2, input_tokens=50, cost_usd=3))
+        db.flush()
+        initial = available_signals(db)
+        assert {"users", "session-counts", "input"} <= set(initial)
+        assert not {"output", "billing", "errors", "tool-calls"} & set(initial)
+        assert "billing" in available_signals(db, admin=True)
+        assert not {"skills", "pull-requests", "tickets", "sessions"} & set(initial)
+        db.add(m.SessionSummary(session_id="visible", branch="feature/APP-123",
+                                started_at=dt.datetime(2026, 1, 1)))
+        db.add(m.DailySkillStats(date=dt.date(2026, 1, 1), user_email="a@example.org",
+                                 skill_name="review", invocations=1))
+        db.flush()
+        assert {"skills", "sessions", "tickets"} <= set(available_signals(db))
+        db.query(m.DailySkillStats).delete()
+        assert "skills" not in available_signals(db)

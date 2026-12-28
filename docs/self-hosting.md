@@ -84,7 +84,7 @@ For individual OAuth sign-in, keep the static token configured and enable `MCP_O
 
 ## Data and scheduled jobs
 
-AgentLens queries existing Coralogix data. It does not install hooks on employee devices. Set `CORALOGIX_QUERY_URL` for your region and supply a read-only `CORALOGIX_API_KEY` restricted to the intended dataset. Configure `CLAUDE_APPLICATION` for spans and `COWORK_APPLICATION` for Desktop logs. The [Claude Code queries](../backend/app/coralogix/queries.py), [Desktop queries](../backend/app/coralogix/cowork_queries.py) and [subagent queries](../backend/app/coralogix/subagent_queries.py) define the required fields. Session, skill, tool, repository and MCP events require matching producer instrumentation. Missing signals leave their corresponding views incomplete.
+AgentLens queries existing Coralogix data. It does not install hooks on employee devices. Set `CORALOGIX_QUERY_URL` for your region and supply a read-only `CORALOGIX_API_KEY` restricted to the intended dataset. Configure `CLAUDE_APPLICATION` for spans and `COWORK_APPLICATION` for Desktop logs. The [Claude Code queries](../backend/app/coralogix/queries.py), [Desktop queries](../backend/app/coralogix/cowork_queries.py) and [subagent queries](../backend/app/coralogix/subagent_queries.py) define the required fields. Session, skill, tool, repository and MCP events require matching producer instrumentation. See [available analytics](#available-analytics) for how AgentLens handles missing signals.
 
 ```sh
 ./scripts/team exec -T api python -m app.rollup --backfill 30
@@ -92,6 +92,16 @@ AgentLens queries existing Coralogix data. It does not install hooks on employee
 ```
 
 Use the [sample crontab](../scripts/jobs.crontab) for nightly rollups. Adjust the checkout path and use a UTC scheduler. No jobs are scheduled automatically. Today, recent sessions, span timelines and skill flows query the telemetry service directly. Historical views read PostgreSQL. Configure `JIRA_BASE_URL` and comma-separated `JIRA_PROJECT_KEYS` to link ticket keys.
+
+### Available analytics
+
+On team deployments, AgentLens uses retained PostgreSQL records to decide which dashboard sections to show. It does not inspect your SIEM schema or send extra queries to your SIEM for this check. The check applies across the deployment, independent of the selected dates and group. A supported feature may still have no activity in a particular period.
+
+- Skills, Desktop, subagents, PRs and MCP Health appear after the corresponding records arrive. Tickets require a recognized key on a PR or session branch. The MCP server works independently of MCP Health.
+- Overview hides unsupported sections even in saved views. The rollups store some missing numeric fields as zero. Overview requires a positive retained value for session counts, input and output tokens, API errors and admin billing. An all-zero history can therefore hide a metric until a nonzero event arrives.
+- Connections, personal reports, seat and usage imports, operational status and the security audit log remain accessible under their existing permissions. The synthetic demos show the full sample feature set.
+
+After a backfill or retention cleanup, allow up to a minute for the server cache to expire, then reload. Active tabs also check every five minutes. These display choices do not change API permissions.
 
 ### Data freshness and budget alerts
 

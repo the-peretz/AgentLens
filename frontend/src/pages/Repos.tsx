@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { useTelemetry } from "../lib/telemetry";
 import { Link, useLocation } from "react-router";
 import { useContextFiles, useRepos } from "../api/hooks";
 import type { ContextFileRow, RepoSummary } from "../api/types";
@@ -260,6 +261,7 @@ function RefreshErrorNotice({ sectionLabel }: { sectionLabel: string }) {
 export function Repos() {
   const location = useLocation();
   const range = useDateRange();
+  const { has } = useTelemetry();
   const repos = useRepos(range);
   const context = useContextFiles(range);
   usePageTitle("Repos & Context");
@@ -272,7 +274,7 @@ export function Repos() {
 
   return (
     <div className="flex w-full max-w-[1300px] flex-col gap-4">
-      <Section
+      {has("repos") && <Section
         label="Repositories"
         hideHeader={Boolean(repos.data) && repos.data!.repos.length > 0}
       >
@@ -305,9 +307,9 @@ export function Repos() {
             emptyLabel="No repositories match your search"
           />
         )}
-      </Section>
+      </Section>}
 
-      <Section
+      {has("context") && <Section
         label="Context files loaded fleet-wide"
         sub="which CLAUDE.md and rule files actually load into sessions"
       >
@@ -335,7 +337,7 @@ export function Repos() {
             rowKey={(file) => `${file.file_path}:${file.memory_type}`}
           />
         )}
-      </Section>
+      </Section>}
     </div>
   );
 }

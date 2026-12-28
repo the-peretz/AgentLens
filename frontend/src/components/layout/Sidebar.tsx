@@ -24,6 +24,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { initials } from "../../lib/format";
+import { useTelemetry } from "../../lib/telemetry";
 import { useViewer } from "../../lib/viewer";
 
 const STORAGE_KEY = "sidebar-collapsed";
@@ -175,11 +176,15 @@ export function Sidebar() {
     }
     return { pathname: item.href, search: query.toString() };
   }
+  const { supports } = useTelemetry();
   const visibleGroups = NAV_GROUPS.filter(
     (group) =>
       (group.label !== "Admin" || isAdmin) &&
       (group.label !== "Security" || isSecurity),
-  );
+  ).map((group) => ({
+    ...group,
+    items: group.items.filter((item) => supports(item.href)),
+  })).filter((group) => group.items.length > 0);
 
   useEffect(() => {
     try {

@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { Link } from "react-router";
 import { ApiError } from "../api/client";
 import { useGroups, useOverview, useOverviewToday } from "../api/hooks";
@@ -33,6 +34,15 @@ export function Overview() {
   usePageTitle("Overview");
 
   const viewer = useViewer();
+  const { has } = useTelemetry();
+  const counts = has("session-counts");
+  const errors = has("errors");
+  const billing = viewer.isAdmin && has("billing");
+  const kpis = counts || billing || has("input") || has("output") ||
+    has("desktop-input") || has("desktop-output") || (errors && has("models")) ||
+    (has("users") && has("subagents"));
+  const models = has("models");
+  const skills = has("skills");
   const { isAdmin, demo } = viewer;
   const key = storageKey(viewer);
   const range = useDateRange();
@@ -50,7 +60,7 @@ export function Overview() {
     ? groups.data?.groups.find((g) => g.name === group)
     : undefined;
   const matchedCount =
-    group && foundGroup && overview.data
+    counts && group && foundGroup && overview.data
       ? {
           members: foundGroup.member_count,
           withTelemetry: overview.data.kpis.active_users_30d,
@@ -74,7 +84,7 @@ export function Overview() {
       }
     >
       {{
-        today: (
+        today: counts && (
           <>
             <LiveBanner visible={todayDegraded} />
             {group && (
@@ -116,7 +126,7 @@ export function Overview() {
                   live
                   liveDegraded={todayDegraded}
                 />
-                {isAdmin && (
+                {billing && (
                   <StatTile
                     label="Cost today"
                     value={todayDegraded ? "—" : fmtUsd(today.data?.cost_usd)}
@@ -137,7 +147,7 @@ export function Overview() {
         ),
         operations: isAdmin && <OperationsPanel />,
 
-        kpis: overview.isLoading ? (
+        kpis: !kpis ? null : overview.isLoading ? (
           <StatTileRowSkeleton count={isAdmin ? 8 : 7} />
         ) : overview.isError || !overview.data ? (
           <ErrorState
@@ -152,15 +162,15 @@ export function Overview() {
           <OverviewKpiRow data={overview.data} days={days} isAdmin={isAdmin} />
         ),
 
-        charts: (
+        charts: (billing || errors) && (
           <div
             className={
-              isAdmin
+              billing && errors
                 ? "grid grid-cols-[3fr_2fr] gap-3"
                 : "grid grid-cols-1 gap-3"
             }
           >
-            {isAdmin && (
+            {billing && (
               <Card
                 title="Cost trend"
                 actions={
@@ -195,7 +205,7 @@ export function Overview() {
                 )}
               </Card>
             )}
-            <Card
+            {errors && <Card
               title="API errors"
               actions={
                 <span className="text-[11.5px] text-faint">per day</span>
@@ -228,12 +238,12 @@ export function Overview() {
                   </ul>
                 </figure>
               )}
-            </Card>
+            </Card>}
           </div>
         ),
-        rankings: (
-          <div className="grid grid-cols-2 gap-3">
-            <Card
+        rankings: (models || skills) && (
+          <div className={models && skills ? "grid grid-cols-2 gap-3" : "grid gap-3"}>
+            {models && <Card
               title="Top models"
               actions={
                 <Link to="/usage" className="text-[11.5px] text-accent">
@@ -255,8 +265,8 @@ export function Overview() {
                   isAdmin={isAdmin}
                 />
               )}
-            </Card>
-            <Card
+            </Card>}
+            {skills && <Card
               title="Top skills"
               actions={
                 <Link to="/skills" className="text-[11.5px] text-accent">
@@ -273,7 +283,7 @@ export function Overview() {
               ) : (
                 <TopSkillsList skills={overview.data.top_skills} />
               )}
-            </Card>
+            </Card>}
           </div>
         ),
       }}
@@ -290,6 +300,7 @@ function OverviewKpiRow({
   days: number;
   isAdmin: boolean;
 }) {
+  const { has } = useTelemetry();
   const kpis = data.kpis;
 
   const hasPrevMonth = kpis.cost_prev_month > 0;
@@ -328,9 +339,9 @@ function OverviewKpiRow({
           : "grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-7"
       }
     >
-      <StatTile label="Active users (7d)" value={kpis.active_users_7d} />
-      <StatTile label="Active users (30d)" value={kpis.active_users_30d} />
-      {isAdmin && (
+      {has("session-counts") && <StatTile label="Active users (7d)" value={kpis.active_users_7d} />}
+      {has("session-counts") && <StatTile label="Active users (30d)" value={kpis.active_users_30d} />}
+      {isAdmin && has("billing") && (
         <StatTile
           label={mtdMonthLabel ? `Cost MTD (${mtdMonthLabel})` : "Cost MTD"}
           value={mtdInRange ? fmtUsd(kpis.cost_mtd) : "Not in range"}
@@ -348,13 +359,13 @@ function OverviewKpiRow({
           }
         />
       )}
-      <StatTile
+      {has("session-counts") && <StatTile
         label="Total sessions"
         value={kpis.total_sessions}
         sub={days > 0 ? `${avgSessionsPerDay.toFixed(0)} / day avg` : undefined}
-      />
-      <StatTile label="Subagents" value={kpis.total_subagents} />
-      <StatTile
+      />}
+      {has("subagents") && <StatTile label="Subagents" value={kpis.total_subagents} />}
+      {has("models") && has("errors") && <StatTile
         label="Error rate"
         value={hasErrorRate ? fmtPct(errorRate) : "—"}
         sub={
@@ -362,19 +373,19 @@ function OverviewKpiRow({
             ? `${totalErrors.toLocaleString()} errors`
             : "not group-scoped"
         }
-      />
+      />}
       {/* Token counts are not cost data — visible to every viewer, so these
           two tiles sit outside the isAdmin gate above. */}
-      <StatTile
+      {(has("input") || has("desktop-input")) && <StatTile
         label="Input tokens"
         value={fmtTokens(kpis.input_tokens)}
-        sub={`+ ${fmtTokens(kpis.cache_read_tokens)} cached`}
-      />
-      <StatTile
+        sub={has("cache-read") ? `+ ${fmtTokens(kpis.cache_read_tokens)} cached` : undefined}
+      />}
+      {(has("output") || has("desktop-output")) && <StatTile
         label="Output tokens"
         value={fmtTokens(kpis.output_tokens)}
-        sub={`CLI ${fmtTokens(kpis.cli_output_tokens)} · Desktop ${fmtTokens(kpis.desktop_output_tokens)}`}
-      />
+        sub={has("desktop-output") && has("output") ? `CLI ${fmtTokens(kpis.cli_output_tokens)} · Desktop ${fmtTokens(kpis.desktop_output_tokens)}` : undefined}
+      />}
     </div>
   );
 }

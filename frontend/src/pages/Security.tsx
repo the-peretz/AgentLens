@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
 import { ApiError } from "../api/client";
@@ -360,6 +361,24 @@ function Identity() {
 
 export function Security() {
   usePageTitle("Security");
+  const { has } = useTelemetry();
+  return (
+    <div className="flex w-full max-w-[1400px] flex-col gap-3">
+      {has("security-commands") && <BoardSection />}
+      {["security-commands", "security-tools", "security-mcp", "security-desktop-tools",
+        "security-desktop-hooks", "security-desktop-mcp"].some(has) && <Inventory />}
+      {(has("users") || has("cowork")) && <Identity />}
+      <AuditLog />
+    </div>
+  );
+}
+
+function BoardSection() {
+  const range = useDateRange();
+  return <Board range={range} />;
+}
+
+function Inventory() {
   const range = useDateRange();
   const { group } = useGroupFilter();
   const location = useLocation();
@@ -417,13 +436,10 @@ export function Security() {
 
   return (
     <div className="flex w-full max-w-[1400px] flex-col gap-3">
-      <Board range={range} />
       <div className="flex justify-end">
         <GroupFilter matchedCount={null} />
       </div>
       {content}
-      <Identity />
-      <AuditLog />
     </div>
   );
 }

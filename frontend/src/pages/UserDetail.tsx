@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { useState, type ReactNode } from "react";
 import { Link, useLocation, useParams } from "react-router";
 import {
@@ -165,6 +166,7 @@ function ActivityChart({
   data: UserDetailResponse["daily"];
   showCost: boolean;
 }) {
+  const { has } = useTelemetry();
   const theme = useChartTheme();
   return (
     <figure
@@ -173,8 +175,8 @@ function ActivityChart({
     >
       <p id="activity-chart-description" className="sr-only">
         {showCost
-          ? "Daily sessions and subagent launches shown as bars and daily cost shown as a line."
-          : "Daily sessions and subagent launches shown as bars."}
+          ? "Daily activity shown as bars and daily cost shown as a line."
+          : "Daily activity shown as bars."}
       </p>
       <div className="h-[190px] w-full">
         <ResponsiveContainer width="100%" height="100%">
@@ -225,7 +227,7 @@ function ActivityChart({
               maxBarSize={18}
               isAnimationActive={false}
             />
-            <Bar
+            {has("subagents") && <Bar
               yAxisId="sessions"
               dataKey="subagents"
               name="Subagents"
@@ -234,7 +236,7 @@ function ActivityChart({
               radius={[2, 2, 0, 0]}
               maxBarSize={18}
               isAnimationActive={false}
-            />
+            />}
             {showCost && (
               <Line
                 yAxisId="cost"
@@ -254,8 +256,8 @@ function ActivityChart({
       <ul className="sr-only" aria-label="Daily activity data">
         {data.map((point) => (
           <li key={point.date}>
-            {point.date}: {point.sessions.toLocaleString()} sessions,{" "}
-            {point.subagents.toLocaleString()} subagents
+            {point.date}: {point.sessions.toLocaleString()} sessions
+            {has("subagents") && `, ${point.subagents.toLocaleString()} subagents`}
             {showCost && <>, {fmtUsd(point.cost_usd)}</>}
           </li>
         ))}
@@ -401,7 +403,9 @@ export function UserDetail() {
   const users = useUsers(range, "cost_usd");
   const models = useUserModels(email, range);
   const pullRequests = usePullRequests(range, { user: email });
-  const { isAdmin } = useViewer();
+  const viewer = useViewer();
+  const { has } = useTelemetry();
+  const isAdmin = viewer.isAdmin && has("billing");
   const listUser = users.data?.users.find(
     (user) => user.user_email.toLowerCase() === email.toLowerCase(),
   );
@@ -444,7 +448,7 @@ export function UserDetail() {
               Last seen {fmtRelative(listUser.last_seen)}
             </span>
           )}
-          <Link
+          {has("subagents") && <Link
             to={{
               pathname: `/subagents/users/${encodeURIComponent(totals.user_email)}`,
               search: location.search,
@@ -452,44 +456,44 @@ export function UserDetail() {
             className="text-[11px] text-faint hover:text-accent"
           >
             Subagent activity →
-          </Link>
+          </Link>}
         </div>
         <div className="flex-1" />
         <div className="flex flex-wrap gap-x-7 gap-y-3">
-          <InlineTotal
+          {has("session-counts") && <InlineTotal
             label="Sessions"
             value={totals.sessions.toLocaleString()}
-          />
-          <InlineTotal
+          />}
+          {has("prompts") && <InlineTotal
             label="Prompts"
             value={totals.prompts.toLocaleString()}
-          />
-          <InlineTotal
+          />}
+          {has("subagents") && <InlineTotal
             label="Subagents"
             value={totals.subagents.toLocaleString()}
-          />
-          <InlineTotal
+          />}
+          {has("tool-calls") && <InlineTotal
             label="Tool calls"
             value={totals.tool_calls.toLocaleString()}
-          />
+          />}
           {isAdmin && (
             <InlineTotal label="Cost" value={fmtUsd(totals.cost_usd)} />
           )}
-          <InlineTotal
+          {has("errors") && <InlineTotal
             label="API errors"
             value={totals.api_errors.toLocaleString()}
             danger
-          />
+          />}
         </div>
       </Card>
 
-      <Card
+      {has("session-counts") && <Card
         title="Activity"
         actions={
           <span className="text-[11.5px] text-faint">
             {isAdmin
-              ? "sessions & subagents per day · cost"
-              : "sessions & subagents per day"}
+              ? "daily activity · cost"
+              : "daily activity"}
           </span>
         }
       >
@@ -498,9 +502,9 @@ export function UserDetail() {
         ) : (
           <ActivityChart data={detail.data.daily} showCost={isAdmin} />
         )}
-      </Card>
+      </Card>}
 
-      <Card
+      {has("user-models") && <Card
         title="Models over time"
         actions={
           <div className="flex items-center gap-2.5">
@@ -533,20 +537,20 @@ export function UserDetail() {
             </p>
           </>
         )}
-      </Card>
+      </Card>}
 
-      <UserSubagentsSection email={email} />
+      {has("subagents") && <UserSubagentsSection email={email} />}
 
-      <Card title="Repos">
+      {has("repos") && <Card title="Repos">
         <DataTable
           columns={repoColumns}
           rows={detail.data.repos}
           rowKey={(repo) => repo.repo}
           emptyLabel="No repositories in range"
         />
-      </Card>
+      </Card>}
 
-      <Card title="PRs Claude opened">
+      {has("pull-requests") && <Card title="PRs Claude opened">
         <ClaudePrsQuery query={pullRequests}>
           {(data) => (
             <ClaudePrsCard
@@ -556,20 +560,20 @@ export function UserDetail() {
             />
           )}
         </ClaudePrsQuery>
-      </Card>
+      </Card>}
 
       <div className="grid grid-cols-1 gap-3">
-        <Card title="Skills">
+        {has("skills") && <Card title="Skills">
           <DataTable
             columns={skillColumns(location.search)}
             rows={detail.data.skills}
             rowKey={(skill) => skill.skill_name}
             emptyLabel="No skills in range"
           />
-        </Card>
+        </Card>}
       </div>
 
-      <Card title="Impact">
+      {has("impact") && <Card title="Impact">
         <div className="flex flex-wrap items-stretch gap-3">
           <ImpactStat
             label="Lines added"
@@ -603,7 +607,7 @@ export function UserDetail() {
             </div>
           </div>
         </div>
-      </Card>
+      </Card>}
     </div>
   );
 }

@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { useEffect, useState, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useSearchParams } from "react-router";
@@ -39,7 +40,10 @@ export function DashboardViews({ viewerKey, filter, children }: Props) {
     loadPreferences(viewerKey),
   );
   const { layout, views } = preferences;
-  const sections = layout.order.filter((id) => isAdmin || id !== "operations");
+  const { pending, signalsFailed, has } = useTelemetry();
+  const sections = layout.order.filter(
+    (id) => (isAdmin || id !== "operations") && !!children[id],
+  );
   const visible = sections.filter((id) => !layout.hidden.includes(id));
 
   useEffect(() => {
@@ -118,7 +122,7 @@ export function DashboardViews({ viewerKey, filter, children }: Props) {
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <button
           className={button}
-          disabled={isLoading}
+          disabled={isLoading || !sections.length}
           aria-expanded={open}
           onClick={() => setOpen(!open)}
         >
@@ -149,7 +153,8 @@ export function DashboardViews({ viewerKey, filter, children }: Props) {
                     checked={visible.includes(id)}
                     onChange={() => toggle(id)}
                   />
-                  {labels[id]}
+                  {id === "rankings" && !has("models") ? "Top skills" :
+                    id === "rankings" && !has("skills") ? "Top models" : labels[id]}
                 </label>
                 {[-1, 1].map((delta) => (
                   <button
@@ -235,7 +240,13 @@ export function DashboardViews({ viewerKey, filter, children }: Props) {
           </div>
         </div>
       )}
-      {visible.length === 0 && (
+      {!pending && !has("users") && (
+        <p role="status" className="rounded-lg border border-hairline p-4 text-sm text-muted">
+          {signalsFailed ? "Couldn’t check telemetry availability." :
+            "No CLI activity rollups yet. Analytics appear as matching telemetry arrives."}
+        </p>
+      )}
+      {sections.length > 0 && visible.length === 0 && (
         <button
           className={button}
           onClick={() => update({ layout: defaultLayout })}

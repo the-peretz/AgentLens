@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import type { ReactNode } from "react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { PullRequestsResponse } from "../api/types";
@@ -16,6 +17,7 @@ export function ClaudePrsQuery({
   query: UseQueryResult<PullRequestsResponse>;
   children: (data: PullRequestsResponse) => ReactNode;
 }) {
+  if (!useTelemetry().has("pull-requests")) return null;
   if (query.data) return <>{children(query.data)}</>;
   if (query.isError) {
     return <ErrorState label="Couldn't load PRs" className="py-6" />;

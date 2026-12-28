@@ -7,6 +7,8 @@ export interface ViewerState {
   /** Security-team allow-list membership; false while loading. Admins do not inherit it. */
   isSecurity: boolean;
   demo: boolean;
+  signals?: string[];
+  signalsFailed?: boolean;
   /**
    * True until /api/me has produced its first result (success or final
    * error) — including through the whole default 3-retry backoff sequence.

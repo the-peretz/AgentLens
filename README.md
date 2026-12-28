@@ -65,20 +65,22 @@ The demo binds to loopback and shows both administrator and security views. It i
 Run these commands from the repository root with the [current Compose override](compose.image.yml). Docker selects Linux ARM64 on Apple Silicon and Linux amd64 on Intel and AMD systems. Use the Compose files from the same release as the image. For team upgrades, read the [migration notes](docs/releases/v0.2.0.md#upgrading) first.
 
 ```sh
-docker pull ghcr.io/the-peretz/agentlens:v0.2.0
+docker pull ghcr.io/the-peretz/agentlens:v0.2.1
 docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build
 ```
 
-For offline image loading, download the archive and matching checksum from the [release assets](https://github.com/the-peretz/AgentLens/releases/tag/v0.2.0). Use `arm64` for Apple Silicon or `amd64` for Intel and AMD. Compose still needs the PostgreSQL and Python images.
+For offline image loading, download the archive and matching checksum from the [release assets](https://github.com/the-peretz/AgentLens/releases/tag/v0.2.1). Use `arm64` for Apple Silicon or `amd64` for Intel and AMD. Compose still needs the PostgreSQL and Python images.
 
 ```sh
 arch=arm64
-archive="agentlens-v0.2.0-linux-$arch.tar.gz"
+archive="agentlens-v0.2.1-linux-$arch.tar.gz"
 shasum -a 256 -c "$archive.sha256" && docker load -i "$archive"
 docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pull missing
 ```
 
 ## What you can explore
+
+The demo shows the full set of example analytics. On a team deployment, [available analytics](docs/self-hosting.md#available-analytics) follow the telemetry your team has collected. Setup, imports and audit history remain available according to your role.
 
 | Area | Views and actions |
 | --- | --- |

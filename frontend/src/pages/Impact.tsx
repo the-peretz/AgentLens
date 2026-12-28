@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useImpact, usePullRequests } from "../api/hooks";
 import type { ImpactResponse, ImpactUserRow } from "../api/types";
@@ -231,10 +232,22 @@ export function Impact() {
   const range = useDateRange();
   const location = useLocation();
   const navigate = useNavigate();
+  const { has } = useTelemetry();
   const impact = useImpact(range);
   const pullRequests = usePullRequests(range);
   usePageTitle("Impact");
 
+  const prsCard = (
+    <ClaudePrsQuery query={pullRequests}>
+      {(data) => (
+        <>
+          <ClaudePrsImpactCard data={data} />
+          {isAdmin && <PrReturn summary={data.summary} />}
+        </>
+      )}
+    </ClaudePrsQuery>
+  );
+  if (!has("impact")) return prsCard;
   if (impact.isLoading && !impact.data) {
     return (
       <>
@@ -247,16 +260,6 @@ export function Impact() {
   if (impact.isError && !impact.data)
     return <ErrorState label="Couldn't load impact data" />;
   if (!impact.data) return <ErrorState label="Couldn't load impact data" />;
-  const prsCard = (
-    <ClaudePrsQuery query={pullRequests}>
-      {(data) => (
-        <>
-          <ClaudePrsImpactCard data={data} />
-          {isAdmin && <PrReturn summary={data.summary} />}
-        </>
-      )}
-    </ClaudePrsQuery>
-  );
   if (hasNoImpactData(impact.data))
     return (
       <div className="flex w-full max-w-[1400px] flex-col gap-3.5">

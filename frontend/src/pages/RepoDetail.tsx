@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { Link, useLocation, useParams } from "react-router";
 import { usePullRequests, useRepoDetail } from "../api/hooks";
 import type { RepoContributor, RepoDetailResponse } from "../api/types";
@@ -183,6 +184,7 @@ export function RepoDetail() {
   const detail = useRepoDetail(repo, range);
   const pullRequests = usePullRequests(range, { repo });
   const { isAdmin } = useViewer();
+  const { has } = useTelemetry();
   usePageTitle(repo || "Repo detail");
 
   if (detail.isLoading && !detail.data) return <ChartSkeleton height={320} />;
@@ -280,7 +282,7 @@ export function RepoDetail() {
             />
           </section>
 
-          <section
+          {has("pull-requests") && <section
             aria-label="PRs Claude opened"
             className="overflow-hidden rounded-card border border-hairline bg-card"
           >
@@ -303,7 +305,7 @@ export function RepoDetail() {
                 />
               )}
             </ClaudePrsQuery>
-          </section>
+          </section>}
 
           <section
             aria-label="Recent sessions"

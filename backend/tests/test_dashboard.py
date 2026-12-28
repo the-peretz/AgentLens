@@ -690,3 +690,35 @@ def test_dashboard_view_changes_from_another_tab(page):
         ) == ["New", "Final"]
     finally:
         other.close()
+
+
+def test_telemetry_visibility(page):
+    page.route("**/api/me", team_viewer)
+    signals = ["users", "session-counts"]
+    page.route("**/api/telemetry", lambda route: route.fulfill(json=signals))
+    page.goto("http://localhost/")
+    nav = page.get_by_role("navigation", name="Primary")
+    expect(nav.get_by_role("link", name="Users", exact=True)).to_be_visible()
+    for label in ["Skills", "MCP Health", "Pull Requests", "Desktop", "Subagents", "Tickets"]:
+        expect(nav.get_by_role("link", name=label, exact=True)).to_have_count(0)
+    expect(page.get_by_text("Top skills", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Subagents", exact=True)).to_have_count(0)
+    expect(page.get_by_text("Total sessions", exact=True)).to_be_visible()
+    for label in ["Input tokens", "Output tokens", "API errors", "Error rate"]:
+        expect(page.get_by_text(label, exact=True)).to_have_count(0)
+    expect(nav.get_by_role("link", name="Connections")).to_be_visible()
+    page.goto("http://localhost/skills")
+    expect(page.get_by_text("No matching telemetry has been received.")).to_be_visible()
+    signals.append("skills")
+    page.reload()
+    expect(nav.get_by_role("link", name="Skills", exact=True)).to_be_visible()
+    page.goto("http://localhost/")
+    expect(page.get_by_text("Top skills", exact=True)).to_be_visible()
+    expect(page.get_by_text("Top models", exact=True)).to_have_count(0)
+
+    signals.clear()
+    page.reload()
+    expect(page.get_by_text("No CLI activity rollups yet.", exact=False)).to_be_visible()
+    expect(nav.get_by_role("link", name="Users", exact=True)).to_have_count(0)
+    expect(page.locator("[data-dashboard-section]")).to_have_count(0)
+    expect(nav.get_by_role("link", name="Personal usage")).to_be_visible()

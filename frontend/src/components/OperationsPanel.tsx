@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { useOperations } from "../api/hooks";
 import type { OperationsResponse } from "../api/types";
 import { fmtUsd } from "../lib/format";
@@ -40,6 +41,7 @@ function Budget({ budget }: Pick<OperationsResponse, "budget">) {
 }
 
 export function OperationsPanel() {
+  const { has } = useTelemetry();
   const { data, isError } = useOperations();
   if (isError) return <ErrorState label="Couldn't load operations data" />;
   if (!data) return <p role="status" className="text-xs text-muted">Loading operations…</p>;
@@ -69,10 +71,10 @@ export function OperationsPanel() {
               </>
             )}
           </div>
-          <div className="space-y-1 md:col-span-2 xl:col-span-1">
+          {has("billing") && <div className="space-y-1 md:col-span-2 xl:col-span-1">
             <Budget budget={data.budget} />
             {done < days && <p className="text-warning">Partial spend · CLI history is incomplete.</p>}
-          </div>
+          </div>}
         </div>
       </Card>
     </section>

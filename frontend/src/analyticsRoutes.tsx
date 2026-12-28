@@ -1,8 +1,23 @@
 import { lazy, Suspense, type ComponentType } from "react";
+import { Link, useLocation } from "react-router";
+import { useTelemetry } from "./lib/telemetry";
 import type { RouteObject } from "react-router";
 import { RequireAdmin } from "./components/layout/RequireAdmin";
 import { RequireSecurity } from "./components/layout/RequireSecurity";
 import { Overview } from "./pages/Overview";
+
+function WithTelemetry({ children }: { children: React.ReactNode }) {
+  const { supports, pending, signalsFailed } = useTelemetry();
+  const { pathname } = useLocation();
+  if (supports(pathname)) return children;
+  if (pending) return <p role="status">Checking available telemetry…</p>;
+  return (
+    <div className="text-sm text-muted">
+      <p>{signalsFailed ? "Couldn’t check telemetry availability." : "No matching telemetry has been received."}</p>
+      <Link to="/" className="text-accent">Return to Overview</Link>
+    </div>
+  );
+}
 
 export function lazyPage<Name extends string>(
   load: () => Promise<Record<Name, ComponentType>>,
@@ -10,9 +25,11 @@ export function lazyPage<Name extends string>(
 ) {
   const Page = lazy<ComponentType>(async () => ({ default: (await load())[name] }));
   return (
-    <Suspense fallback={<p role="status">Loading…</p>}>
-      <Page />
-    </Suspense>
+    <WithTelemetry>
+      <Suspense fallback={<p role="status">Loading…</p>}>
+        <Page />
+      </Suspense>
+    </WithTelemetry>
   );
 }
 

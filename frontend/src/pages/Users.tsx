@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { Link, useLocation, useNavigate } from "react-router";
 import { ApiError, apiDownload } from "../api/client";
 import { useGroups, useModelMix, useUsers } from "../api/hooks";
@@ -254,8 +255,15 @@ function UsersTable({ isAdmin }: { isAdmin: boolean }) {
       : modelMix.isError && !modelMix.data
         ? "error"
         : "ready";
+  const { has } = useTelemetry();
   const columns = userColumns(location.search, mixByEmail, mixState).filter(
-    (column) => isAdmin || column.key !== "cost_usd",
+    (column) => (isAdmin || column.key !== "cost_usd") &&
+      (has("errors") || column.key !== "api_errors") &&
+      (has("input") || has("output") || column.key !== "tokens") &&
+      (has("prompts") || column.key !== "prompts") &&
+      (has("tool-calls") || column.key !== "tool_calls") &&
+      (has("subagents") || column.key !== "subagents") &&
+      (has("user-models") || column.key !== "model"),
   );
 
   if (users.isLoading && !users.data)
@@ -343,6 +351,7 @@ function UsersTable({ isAdmin }: { isAdmin: boolean }) {
 
 export function Users() {
   const { isAdmin, isLoading } = useViewer();
+  const { has } = useTelemetry();
   usePageTitle("Users");
 
   if (isLoading)
@@ -352,5 +361,5 @@ export function Users() {
       </div>
     );
 
-  return <UsersTable isAdmin={isAdmin} />;
+  return <UsersTable isAdmin={isAdmin && has("billing")} />;
 }

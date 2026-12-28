@@ -27,6 +27,7 @@ import { ChartSkeleton, TableSkeleton } from "../components/ui/Skeletons";
 import { fmtPct, fmtTokens, fmtUsd } from "../lib/format";
 import { useDateRange } from "../lib/useDateRange";
 import { usePageTitle } from "../lib/usePageHeader";
+import { useTelemetry } from "../lib/telemetry";
 import { useViewer } from "../lib/viewer";
 
 interface DailyUsage {
@@ -148,6 +149,8 @@ function GroupToggle({
   groupBy: UsageGroupBy;
   onChange: (group: UsageGroupBy) => void;
 }) {
+  const { has } = useTelemetry();
+  if (!has("models") || !(has("input") || has("output") || has("billing"))) return null;
   return (
     <div
       role="group"
@@ -464,7 +467,10 @@ export function Usage() {
   usePageTitle("Usage");
   const { isAdmin } = useViewer();
   const range = useDateRange();
-  const [groupBy, setGroupBy] = useState<UsageGroupBy>("model");
+  const { has } = useTelemetry();
+  const [selected, setGroupBy] = useState<UsageGroupBy>("model");
+  const byUser = has("input") || has("output") || has("billing");
+  const groupBy = !has("models") ? "user" : !byUser ? "model" : selected;
   const [hiddenCostKeys, setHiddenCostKeys] = useState<Set<string>>(
     () => new Set(),
   );

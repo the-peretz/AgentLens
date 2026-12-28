@@ -1,3 +1,4 @@
+import { useTelemetry } from "../lib/telemetry";
 import { useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet } from "./client";
@@ -131,7 +132,9 @@ export function useOperations() {
 }
 
 export function useOverviewToday() {
+  const { has } = useTelemetry();
   return useQuery({
+    enabled: has("session-counts"),
     queryKey: ["overview-today"],
     queryFn: () => apiGet<OverviewTodayResponse>("/api/overview/today"),
     refetchInterval: LIVE_REFETCH_INTERVAL_MS,
@@ -203,7 +206,9 @@ export function useModelMix(range: Range) {
 }
 
 export function useUserModels(email: string, range: Range) {
+  const { has } = useTelemetry();
   return useQuery({
+    enabled: has("user-models"),
     queryKey: ["user-models", email, range.from, range.to],
     queryFn: () =>
       apiGet<UserModelsResponse>(
@@ -315,7 +320,9 @@ export function useSkillFlow(
 
 
 export function useRepos(range: Range) {
+  const { has } = useTelemetry();
   return useQuery({
+    enabled: has("repos"),
     queryKey: ["repos", range.from, range.to],
     queryFn: () =>
       apiGet<ReposResponse>("/api/repos", { from: range.from, to: range.to }),
@@ -342,7 +349,9 @@ export function usePullRequests(
   range: Range,
   filters: PullRequestsFilters = {},
 ) {
+  const { has } = useTelemetry();
   return useQuery({
+    enabled: has("pull-requests"),
     queryKey: [
       "pull-requests",
       range.from,
@@ -436,7 +445,9 @@ export function useTicketDetail(key: string) {
 }
 
 export function useContextFiles(range: Range) {
+  const { has } = useTelemetry();
   return useQuery({
+    enabled: has("context"),
     queryKey: ["context", range.from, range.to],
     queryFn: () =>
       apiGet<ContextResponse>("/api/context", {
@@ -448,7 +459,9 @@ export function useContextFiles(range: Range) {
 
 
 export function useImpact(range: Range) {
+  const { has } = useTelemetry();
   return useQuery({
+    enabled: has("impact"),
     queryKey: ["impact", range.from, range.to],
     queryFn: () =>
       apiGet<ImpactResponse>("/api/impact", { from: range.from, to: range.to }),
@@ -632,6 +645,16 @@ export function useGroups() {
   });
 }
 
+
+export function useSignals(enabled: boolean) {
+  return useQuery({
+    queryKey: ["telemetry"],
+    queryFn: () => apiGet<string[]>("/api/telemetry"),
+    enabled,
+    staleTime: 60_000,
+    refetchInterval: 300_000,
+  });
+}
 
 export function useMe() {
   return useQuery({

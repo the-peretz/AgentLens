@@ -1,6 +1,10 @@
 from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
 
+from app.api.deps import get_cache, get_db
+from app.cache import TTLCache
 from app.config import get_settings
+from app.services.telemetry import available_signals
 from app.viewer import Viewer, get_viewer
 
 router = APIRouter(prefix="/api", tags=["me"])
@@ -14,3 +18,16 @@ def me(viewer: Viewer = Depends(get_viewer)) -> dict:
         "is_admin": viewer.is_admin,
         "is_security": viewer.is_security,
     }
+
+
+@router.get("/telemetry")
+def telemetry(
+    db: Session = Depends(get_db),
+    viewer: Viewer = Depends(get_viewer),
+    cache: TTLCache = Depends(get_cache),
+) -> list[str]:
+    return cache.get_or_set(
+        ("telemetry", viewer.is_security, viewer.is_admin),
+        60,
+        lambda: available_signals(db, security=viewer.is_security, admin=viewer.is_admin),
+    )
