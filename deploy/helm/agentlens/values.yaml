@@ -18,3 +18,12 @@ digest:
 seatRevocation:
   enabled: false
   schedule: "0 6 * * *"
+# Configure the relevant credentials and destination in appSecret before enabling.
+slackReport:
+  enabled: false
+  schedule: "0 15 * * 1"
+  days: 7
+emailReport:
+  enabled: false
+  schedule: "5 15 * * 1"
+  days: 7

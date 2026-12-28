@@ -1,4 +1,5 @@
-{{- $jobs := dict "digest" .Values.digest "seat-revocation" .Values.seatRevocation -}}
+{{- $jobs := dict "digest" .Values.digest "seat-revocation" .Values.seatRevocation
+      "slack-report" .Values.slackReport "email-report" .Values.emailReport -}}
 {{- range $name, $job := $jobs }}
 {{- if $job.enabled }}
 ---
@@ -32,6 +33,12 @@ spec:
               {{- fail "digest.days must be a positive integer" }}
               {{- end }}
               command: ["python", "-m", "app.integrations.slack", "--days", {{ $job.days | quote }}]
+              {{- else if hasSuffix "-report" $name }}
+              {{- $channel := trimSuffix "-report" $name }}
+              {{- if not (regexMatch "^([1-9]|[12][0-9]|3[01])$" (toString $job.days)) }}
+              {{- fail (printf "%sReport.days must be an integer from 1 to 31" $channel) }}
+              {{- end }}
+              command: ["python", "-m", "app.integrations.reports", "--days", {{ $job.days | quote }}, "--send", "--channel", {{ $channel | quote }}]
               {{- else }}
               command: ["python", "-m", "app.integrations.slack.seat_revocation"]
               {{- end }}
