@@ -2,7 +2,7 @@
 
 import datetime as dt
 
-from sqlalchemy import Numeric, func, select
+from sqlalchemy import Numeric, func, literal, select, union_all
 from sqlalchemy.orm import Session
 
 from app.models import NativeObservation
@@ -59,25 +59,41 @@ def native_activity(
             )
         )
 
+    # Each independent lookup can stop at the first visible entry in the
+    # signal/time index, even when the selected period has no observations.
+    latest = union_all(
+        *(
+            select(
+                literal(signal).label("signal"),
+                select(obs.occurred_at)
+                .where(obs.signal == signal, *visible)
+                .order_by(obs.occurred_at.desc())
+                .limit(1)
+                .scalar_subquery()
+                .label("latest_at"),
+            )
+            for signal in SIGNALS
+        )
+    ).subquery()
     duration = obs.measures["duration_ms"].astext.cast(Numeric)
-    request = in_range & obs.name.in_(("api_request", "llm_request"))
-    query = (
+    request = obs.name.in_(("api_request", "llm_request"))
+    totals = (
         select(
             obs.signal,
-            func.max(obs.occurred_at).label("latest_at"),
-            func.count().filter(in_range).label("records"),
-            func.count(obs.session_hash.distinct()).filter(in_range).label("distinct_sessions"),
+            func.count().label("records"),
+            func.count(obs.session_hash.distinct()).label("distinct_sessions"),
             func.count(duration).filter(request).label("timed_requests"),
             func.avg(duration).filter(request).label("avg_request_duration_ms"),
-            *(
-                func.sum(obs.measures[key].astext.cast(Numeric)).filter(in_range).label(key)
-                for key in counters
-            ),
+            *(func.sum(obs.measures[key].astext.cast(Numeric)).label(key) for key in counters),
         )
-        .where(*visible)
+        .where(in_range, *visible)
         .group_by(obs.signal)
+        .subquery()
     )
-    result = {signal: {"count": 0, "latest_at": None, "measures": {}} for signal in SIGNALS}
+    query = select(latest.c.signal, latest.c.latest_at, totals).outerjoin(
+        totals, latest.c.signal == totals.c.signal
+    )
+    result = {}
     for row in db.execute(query).mappings():
         measures = {
             key: float(row[key]) if key == "cost_usd" else int(row[key])
@@ -90,7 +106,7 @@ def native_activity(
             measures["timed_requests"] = row["timed_requests"]
             measures["avg_request_duration_ms"] = float(row["avg_request_duration_ms"])
         result[row["signal"]] = {
-            "count": row["records"],
+            "count": row["records"] or 0,
             "latest_at": row["latest_at"],
             "measures": measures,
         }

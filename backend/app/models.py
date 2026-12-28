@@ -894,6 +894,9 @@ class SecurityEvent(Base):
 
 class NativeObservation(Base):
     __tablename__ = "daily_native_observations"
+    __table_args__ = (
+        Index("ix_daily_native_observations_signal_occurred_at", "signal", "occurred_at"),
+    )
 
     fingerprint: Mapped[str] = mapped_column(String(64), primary_key=True)
     date: Mapped[dt.date] = mapped_column(Date, index=True)

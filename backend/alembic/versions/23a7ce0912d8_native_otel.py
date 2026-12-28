@@ -22,6 +22,11 @@ def upgrade():
         sa.Column("measures", JSONB(), nullable=False),
     )
     op.create_index("ix_daily_native_observations_date", "daily_native_observations", ["date"])
+    op.create_index(
+        "ix_daily_native_observations_signal_occurred_at",
+        "daily_native_observations",
+        ["signal", "occurred_at"],
+    )
 
 
 def downgrade():
