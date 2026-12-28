@@ -127,6 +127,32 @@ python3 tools/claude-sync-extension/configure.py https://dashboard.example.org
 
 Load the generated `tools/claude-sync-extension/dist` folder as an unpacked Chrome extension. In an authorized Claude admin session, map organizations in its options and set the upload token. The extension reads Claude admin exports and sends them to the configured origin. It stores the token in local extension storage. The write-only endpoints are POST requests to `/api/ingest/seats`, `/api/ingest/extra-usage` and `/api/ingest/budget`. If using session-based uploads instead, set `EXTENSION_ID` to allow the exact extension origin and sign in to the dashboard as an admin. Browser cookie policies can restrict this flow.
 
+### Scheduled aggregate reports
+
+Preview a report in the team API container before configuring delivery. The command reads the team database. Keep the preview private because it includes usage and spending.
+
+```sh
+./scripts/team exec -T api python -m app.integrations.reports --days 7
+```
+
+The report covers the last 1–31 complete UTC days. The default window is seven days ending yesterday. It includes active CLI users as a count, sessions, total tokens including cache reads and writes, cost and how many days were processed. A separate budget summary always uses the current UTC month through yesterday and flags partial spending when the monthly coverage is incomplete. A short retention window or a failed job can leave these figures incomplete. The aggregate report excludes individual names and email addresses, device reports, and session content.
+
+Choose a private destination and set the corresponding variables in `team.env` or the Helm application Secret. Use only destinations authorized to receive organization-wide cost data.
+
+| Channel | Settings |
+| --- | --- |
+| Slack | Set `SLACK_BOT_TOKEN` and `REPORT_SLACK_CHANNEL` to the bot token and private channel ID. Use a channel ID starting with C or G and invite the bot to that channel. |
+| Email | Set `SMTP_HOST`, `SMTP_PORT` (default 465), `SMTP_USER`, `SMTP_PASSWORD`, `REPORT_EMAIL_FROM` and `REPORT_EMAIL_TO`. Use an authenticated SMTP server with implicit TLS and one mailbox or distribution list as the recipient. Use bare email addresses without display names. |
+
+Apply configuration changes to the running deployment. For Compose, run `./scripts/team up -d --build`. Delivery requires both `--send` and a channel. The following commands each send one real message.
+
+```sh
+./scripts/team exec -T api python -m app.integrations.reports --days 7 --channel slack --send
+./scripts/team exec -T api python -m app.integrations.reports --days 7 --channel email --send
+```
+
+Enable only the channels you need in [the sample crontab](../scripts/jobs.crontab) or the [Helm chart](../deploy/helm/agentlens/README.md). The examples run on Mondays at 15:00 UTC for Slack and 15:05 UTC for email. Each channel runs separately. Choose one scheduler per channel, use UTC and allow time for the nightly data jobs to finish. Delivery is off by default. Check the exit status and destination before retrying a job to avoid sending duplicates.
+
 ### Slack
 
 Set `SLACK_BOT_TOKEN` and invite the bot to the selected private channel. The weekly digest and rollup failure alerts read the enabled `slack_digest_config` row. Create one in an empty configuration using your channel ID.

@@ -91,6 +91,7 @@ docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pul
 | Findings and Security | Review identity mismatches, tool and MCP activity, and [recent security events](docs/self-hosting.md#security-event-history) |
 | MCP | Inspect server connections, failures and disconnects. Connect an MCP client to 15 analytics tools |
 | Administration | Upload membership and spending snapshots, see seat adoption, overlapping seats and extra usage |
+| [Scheduled reports](docs/self-hosting.md#scheduled-aggregate-reports) | Preview CLI usage and spending totals, then schedule delivery to Slack or email with cron or Helm |
 | Integrations | Google, GitHub App or OIDC sign-in, SCIM users and groups, Coralogix queries, Slack notifications and browser-assisted imports |
 
 ## Screenshots
