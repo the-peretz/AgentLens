@@ -209,3 +209,81 @@ def test_overview_role_based_cost_visibility(client, database):
         assert result.status_code == 200
         assert result.json()["kpis"]["input_tokens"] == 73
         assert result.json()["cost_trend"] == trend
+
+
+def test_operations_access(client):
+    path = "/api/overview/operations"
+    assert client.get(path, headers=identity("member")).status_code == 403
+    result = client.get(path, headers=identity("admin"))
+    assert result.status_code == 200
+    assert dt.datetime.fromisoformat(result.json()["as_of"]).tzinfo == dt.UTC
+    assert result.json()["budget"]["state"] == "off"
+    assert "@example.org" not in result.text
+
+
+@pytest.mark.parametrize("value", ["-1", "NaN", "Infinity", "1e309", "1.001"])
+def test_operations_invalid_budget(database, monkeypatch, value):
+    from pydantic import ValidationError
+
+    from app.config import Settings
+
+    monkeypatch.setenv("MONTHLY_CLI_BUDGET_USD", value)
+    with pytest.raises(ValidationError, match="monthly_cli_budget_usd"):
+        Settings()
+
+
+def test_operations_summary(database):
+    from decimal import Decimal
+
+    from app.services.operations import operations_summary
+
+    now = dt.datetime(2100, 3, 5, 12, tzinfo=dt.UTC)
+    day = dt.timedelta(days=1)
+    first = now.date().replace(day=1)
+    with Session(database) as db:
+        assert operations_summary(db, now, Decimal(0))["last_rollup"] is None
+        for offset, job, status in [
+            (-1, "users", "completed"),
+            (0, "users", "completed"),
+            (1, "users", "failed"),
+            (2, "models", "completed"),
+            (4, "users", "completed"),
+        ]:
+            db.add(
+                m.RollupRun(run_date=first + offset * day, job=job, status=status, error="secret")
+            )
+        for offset, cost in [(-1, 100), (0, 1.255), (2, 1.145), (4, 100)]:
+            db.add(
+                m.DailyUserStats(
+                    date=first + offset * day, user_email="private@example.org", cost_usd=cost
+                )
+            )
+        for index, updated in enumerate([now - day, now - 2 * day, None, now]):
+            db.add(
+                m.CollectorDevice(
+                    owner=f"private{index}@example.org",
+                    token_hash=str(index) * 64,
+                    updated_at=updated,
+                    expires_at=now if index == 3 else now + day,
+                    report={"secret": True},
+                )
+            )
+        db.flush()
+        assert operations_summary(db, now, Decimal("3")) == {
+            "as_of": now.isoformat(),
+            "last_rollup": "2100-03-01",
+            "completed_days": 1,
+            "expected_days": 4,
+            "failed_days": 1,
+            "collectors": {"recent": 1, "stale": 1, "waiting": 1},
+            "budget": {"spent_usd": 2.4, "limit_usd": 3, "state": "warning"},
+        }
+        for limit, state in [("0", "off"), ("3.01", "normal"), ("2.40", "reached")]:
+            assert operations_summary(db, now, Decimal(limit))["budget"]["state"] == state
+        rollover = operations_summary(db, now.replace(day=1), Decimal("3"))
+        assert rollover["last_rollup"] == "2100-02-28"
+        assert (
+            rollover["completed_days"] == rollover["expected_days"] == rollover["failed_days"] == 0
+        )
+        assert rollover["budget"]["spent_usd"] == 0
+        db.rollback()

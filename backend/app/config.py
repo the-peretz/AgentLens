@@ -1,4 +1,6 @@
 import re
+import sys
+from decimal import Decimal
 from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -8,6 +10,13 @@ from pydantic_settings import BaseSettings
 
 
 class Settings(BaseSettings):
+    monthly_cli_budget_usd: Decimal = Field(
+        default=Decimal(0),
+        ge=0,
+        le=Decimal(str(sys.float_info.max)),  # Keep the JSON number finite.
+        allow_inf_nan=False,
+        decimal_places=2,
+    )
     retention_days: int = Field(default=0, ge=0, le=3650)
     agentlens_demo: bool = False
     database_url: str = ""
