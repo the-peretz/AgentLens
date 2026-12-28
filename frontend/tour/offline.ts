@@ -1,6 +1,7 @@
+/// <reference path="./sample.d.ts" />
 import { ApiError } from "../src/api/client";
 import type { OperationsResponse, OverviewResponse, SessionsResponse, TicketsResponse } from "../src/api/types";
-import raw from "./sample.json?raw";
+import sample from "virtual:tour/sample-overview";
 
 export { ApiError };
 export const windows = ["7", "14", "30"] as const;
@@ -10,7 +11,11 @@ export function period(from?: string, to?: string) {
 }
 
 type Records = Record<string, unknown>;
-const sample: Records = JSON.parse(raw);
+const periods = {
+  "7": () => import("virtual:tour/sample-7"),
+  "14": () => import("virtual:tour/sample-14"),
+  "30": () => import("virtual:tour/sample-30"),
+};
 type Filters = {
   from?: string; to?: string; days?: number; group?: string;
   user?: string; repo?: string; group_by?: string; url?: string;
@@ -71,7 +76,9 @@ export async function apiGet(path: string, params: Filters = {}) {
       { occurred_at: sample.date + "T09:00:00Z", actor: "sam@example.org", action: "export.users", status: 200 },
     ] };
   }
-  const window = sample[params.days ?? period(params.from,params.to)] as Records;
+  const days = params.days == null
+    ? period(params.from, params.to)
+    : windows.find(day => Number(day) === params.days);
   let key = route;
   if (route === "extra-usage") key += "/" + params.days;
   else if (route === "pull-requests/detail") key += "/" + params.url;
@@ -79,14 +86,25 @@ export async function apiGet(path: string, params: Filters = {}) {
     const suffix = route === "pull-requests" ? params.user || params.repo : params.group || params.group_by;
     if (suffix) key += "/" + suffix;
   }
-  for (const dataset of [window, sample.details as Records, sample]) {
-    if (!dataset || !Object.hasOwn(dataset,key) || dataset[key] == null) continue;
-    const data = dataset[key];
-    if (params.user || params.repo) {
-      if (route === "sessions") return filteredSessions(data as SessionsResponse, params);
-      if (route === "tickets") return filteredTickets(data as TicketsResponse, params);
-    }
-    return data;
+  let dataset: Records;
+  if (route === "groups" || route === "overview/today") dataset = sample;
+  else if (route === "overview" && days) dataset = sample[days] as Records;
+  else if (route === "pull-requests/detail" || route.startsWith("tickets/") ||
+           (route.startsWith("sessions/") && route !== "sessions/recent")) {
+    dataset = (await import("virtual:tour/sample-details")).default;
+  } else if (route === "sessions/recent" || route === "security/identity" ||
+             route.startsWith("seats/multi-seat") || route.startsWith("extra-usage")) {
+    dataset = (await import("virtual:tour/sample-common")).default;
+  } else {
+    if (!days) throw new ApiError(404,"No activity in this sample");
+    dataset = (await periods[days]()).default;
   }
-  throw new ApiError(404,"No activity in this sample");
+  if (!Object.hasOwn(dataset, key) || dataset[key] == null)
+    throw new ApiError(404,"No activity in this sample");
+  const data = dataset[key];
+  if (params.user || params.repo) {
+    if (route === "sessions") return filteredSessions(data as SessionsResponse, params);
+    if (route === "tickets") return filteredTickets(data as TicketsResponse, params);
+  }
+  return data;
 }

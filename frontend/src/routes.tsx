@@ -1,8 +1,6 @@
 import type { RouteObject } from "react-router";
 import { AppShell } from "./components/layout/AppShell";
-import { Connections } from "./pages/Connections";
-import { Personal } from "./pages/Personal";
-import { analyticsRoutes } from "./analyticsRoutes";
+import { analyticsRoutes, lazyPage } from "./analyticsRoutes";
 
 export const routes: RouteObject[] = [
   {
@@ -10,8 +8,8 @@ export const routes: RouteObject[] = [
     element: <AppShell />,
     children: [
       ...analyticsRoutes,
-      { path: "connections", element: <Connections /> },
-      { path: "personal", element: <Personal /> },
+      { path: "connections", element: lazyPage(() => import("./pages/Connections"), "Connections") },
+      { path: "personal", element: lazyPage(() => import("./pages/Personal"), "Personal") },
     ],
   },
 ];

@@ -40,6 +40,12 @@ with sync_playwright() as pw:
             lambda msg: errors.append(msg.text[:140]) if msg.type == "error" else None,
         )
         page.set_default_timeout(10000)
+        requests = []
+        page.on("request", lambda request: requests.append(urlsplit(request.url).path))
+
+        def loaded(chunk):
+            return any(f"/{chunk}-" in path and path.endswith(".js") for path in requests)
+
         page.goto(origin)
         expect(page.get_by_label("Operations")).to_contain_text("$800.00")
         page.get_by_label("Group filter").select_option("Product")
@@ -53,9 +59,22 @@ with sync_playwright() as pw:
         page.get_by_role("button", name="Apply Weekly").click()
         expect(page.get_by_label("Group filter")).to_have_value("Product")
         expect(page.get_by_role("button", name="7 days")).to_have_attribute("aria-pressed", "true")
+        assert not any(loaded(name) for name in (
+            "Skills", "SkillDetail", "sample-7", "sample-14", "sample-30",
+            "sample-common", "sample-details"
+        )), requests
         page.get_by_role("link", name="Skills", exact=True).click()
+        expect(page.locator("h1")).to_have_text("Skills")
+        expect(page.get_by_text("review", exact=True).first).to_be_visible()
+        assert loaded("Skills") and loaded("sample-7"), requests
+        assert not loaded("SkillDetail") and not loaded("sample-30"), requests
+        assert not loaded("sample-14"), requests
+        with page.expect_request("**/sample-14-*.js"):
+            page.get_by_role("button", name="14 days").click()
+        page.get_by_role("button", name="7 days").click()
         page.get_by_text("review", exact=True).first.click()
         expect(page.locator("h1")).to_have_text("review")
+        assert loaded("SkillDetail"), requests
         page.get_by_role("link", name="MCP Health").click()
         page.get_by_text("docs", exact=True).first.click()
         expect(page.locator("h1")).to_have_text("docs")
@@ -106,6 +125,7 @@ with sync_playwright() as pw:
         expect(search).to_have_value("")
         expect(workspace.get_by_role("table", name="PRs Claude opened")).to_be_visible()
 
+        assert loaded("sample-30") and not loaded("sample-details"), requests
         for section, detail in {
             "tickets": "Last activity",
             "sessions": "Duration",
@@ -116,6 +136,10 @@ with sync_playwright() as pw:
             expect(workspace).to_contain_text("Median cost")
             workspace.locator('a[href*="/pull-requests/"]').first.click()
             expect(workspace).to_contain_text("Tokens in / out")
+            if section == "tickets":
+                assert loaded("sample-details"), requests
+                page.reload()
+                expect(workspace).to_contain_text("Tokens in / out")
             workspace.locator(f'a[href*="/{section}/"]').first.click()
             expect(workspace).to_contain_text(detail)
 
@@ -135,6 +159,7 @@ with sync_playwright() as pw:
         expect(page.locator('meta[property="og:image"]')).to_have_attribute(
             "content", "https://the-peretz.github.io/AgentLens/social-preview.png"
         )
+        assert not any("/api/" in path or path.endswith(".json") for path in requests), requests
         print(
             "All 16 sections, PR drill-downs, filters, video and mobile navigation passed"
         )
