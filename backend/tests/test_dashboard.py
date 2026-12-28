@@ -287,6 +287,8 @@ def test_collector_switch_devices(page):
     expect(selector.locator("option")).to_have_text([f"Device {i}" for i in range(1, 6)])
     page.get_by_role("button", name="Load latest report").click()
     expect(page.locator("tbody tr")).to_contain_text("Codex")
+    selector.select_option("1")
+    expect(page.locator("tbody tr")).to_contain_text("Codex")
     selector.select_option("2")
     expect(page.locator("tbody")).to_have_count(0)
     with page.expect_request("**/api/collector/pair?slot=2"):

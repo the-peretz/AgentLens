@@ -95,6 +95,7 @@ function DevicePanel({ show, team, accountIssue }: PanelProps & { team: boolean;
       {team && " Pair up to five devices to upload daily counts by provider. Each pairing lasts 90 days."}</p>
     {team && <select aria-label="Device" className="rounded-md bg-card-alt p-2 text-sm"
       disabled={busy} value={slot} onChange={event => {
+        if (Number(event.target.value) === slot) return;
         active.current?.abort();
         setDevice(undefined);
         setError(false);
