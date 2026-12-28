@@ -12,6 +12,7 @@ import { AreaTrend } from "../components/charts/AreaTrend";
 import { Bars } from "../components/charts/Bars";
 import { chartColor } from "../components/charts/chartTheme";
 import { LiveBanner } from "../components/layout/LiveBanner";
+import { OperationsPanel } from "../components/OperationsPanel";
 import { GroupFilter } from "../components/GroupFilter";
 import { useDateRange } from "../lib/useDateRange";
 import { useGroupFilter } from "../lib/useGroupFilter";
@@ -115,6 +116,8 @@ export function Overview() {
           )}
         </div>
       )}
+
+      {isAdmin && <OperationsPanel />}
 
       {/* KPI row */}
       {overview.isLoading ? (

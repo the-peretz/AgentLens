@@ -41,6 +41,7 @@ with sync_playwright() as pw:
         )
         page.set_default_timeout(10000)
         page.goto(origin)
+        expect(page.get_by_label("Operations")).to_contain_text("$800.00")
         page.get_by_label("Group filter").select_option("Product")
         expect(page.get_by_text("6 members", exact=False).first).to_be_visible()
         page.get_by_role("button", name="7 days").click()
@@ -73,6 +74,10 @@ with sync_playwright() as pw:
         }.items():
             visit(label)
             expect(workspace).to_contain_text(content)
+            if label == "Impact":
+                page.get_by_label("Minutes saved per PR").fill("15")
+                page.get_by_label("Hourly value (USD)").fill("80")
+                expect(page.get_by_label("PR ROI scenario")).to_contain_text("Break-even")
             assert not page.locator("input[type=password],input[type=file]").count()
 
         visit("Pull Requests")

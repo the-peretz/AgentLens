@@ -110,6 +110,13 @@ def test_connections_private_export(page, provider):
         values["org"] = "example-labs"
     for field, value in values.items():
         page.locator(f'input[name="{field}"]').fill(value)
+    budget = page.locator('input[name="budget"]')
+    expect(budget).to_have_value("0")
+    if provider == "github":
+        for invalid in ("-1", "2.345"):
+            budget.fill(invalid)
+            assert not budget.evaluate("el => el.checkValidity()")
+        budget.fill("123.45")
     with page.expect_download() as pending:
         page.get_by_role("button", name="Download private team.env").click()
     download = pending.value
@@ -117,6 +124,8 @@ def test_connections_private_export(page, provider):
     content = download.path().read_text().splitlines()
     download.delete()
     assert f"AUTH_PROVIDER='{provider}'" in content
+    limit = "123.45" if provider == "github" else "0"
+    assert f"MONTHLY_CLI_BUDGET_USD='{limit}'" in content
     assert "RETENTION_DAYS='30'" in content
     expect(page.locator('input[name="secret"]')).to_have_value("")
     assert "example-value" not in page.evaluate("JSON.stringify([localStorage, sessionStorage])")
@@ -410,3 +419,76 @@ def test_pull_request_search_as_member(page, demo):
     expect(search).to_have_value("")
     expect(links).to_have_count(2)
     expect(count).to_have_text("2 of 2 pull requests")
+
+
+@pytest.mark.parametrize(
+    ("state", "spent", "result"),
+    [
+        ("warning", 80, "$20.00 remaining"),
+        ("reached", 105, "$5.00 over"),
+        ("off", 80, "MONTHLY_CLI_BUDGET_USD"),
+    ],
+)
+def test_operations_budget(page, state, spent, result):
+    data = {
+        "as_of": "2026-09-05T12:00:00Z",
+        "last_rollup": "2026-09-03",
+        "expected_days": 4,
+        "completed_days": 2,
+        "failed_days": 1,
+        "collectors": {"recent": 3, "stale": 2, "waiting": 1},
+        "budget": {"state": state, "spent_usd": spent, "limit_usd": 0 if state == "off" else 100},
+    }
+    page.route("**/api/overview/operations", lambda route: route.fulfill(json=data))
+    page.goto("http://localhost/?group=Platform")
+    panel = page.get_by_label("Operations")
+    expect(panel).to_contain_text(result)
+    for text in ("Partial spend", "2026-09-03", "1 failed", "1 missing", "3 recent", "2 stale"):
+        expect(panel).to_contain_text(text)
+    if state == "off":
+        expect(panel.get_by_role("alert")).to_have_count(0)
+    else:
+        expect(panel.get_by_role("alert")).to_contain_text(f"Budget {state}")
+
+
+def test_operations_and_roi_hidden_from_members(page):
+    requests = []
+    page.route("**/api/me", team_viewer)
+    page.on("request", lambda request: requests.append(urlsplit(request.url).path))
+    page.goto("http://localhost/")
+    expect(page.get_by_text("Sessions today", exact=True)).to_be_visible()
+    expect(page.get_by_label("Operations")).to_have_count(0)
+    assert "/api/overview/operations" not in requests
+    page.goto("http://localhost/impact")
+    expect(page.get_by_label("PRs Claude opened")).to_be_visible()
+    expect(page.get_by_label("PR ROI scenario")).to_have_count(0)
+
+
+@pytest.mark.parametrize("cost", [100, 0])
+def test_roi_scenario(page, demo, cost):
+    def summary(route):
+        data = demo.get(route.request.url).json()
+        data["pull_requests"] = []
+        data["summary"].update(prs=10, cost_usd=cost)
+        route.fulfill(json=data)
+
+    page.route("**/api/pull-requests?*", summary)
+    page.goto("http://localhost/impact")
+    panel = page.get_by_label("PR ROI scenario")
+    minutes = panel.get_by_label("Minutes saved per PR")
+    hourly = panel.get_by_label("Hourly value (USD)")
+    expect(minutes).to_have_value("")
+    expect(hourly).to_have_value("")
+    minutes.fill("15")
+    hourly.fill("80")
+    expect(panel).to_contain_text("Time value $200.00")
+    if cost:
+        for result in ("Net value $100.00", "ROI 100%", "Break-even 7.5 min/PR"):
+            expect(panel).to_contain_text(result)
+    else:
+        expect(panel).to_contain_text("Net value $200.00")
+        expect(panel).to_contain_text("ROI unavailable")
+    for field, invalid in ((hourly, "0"), (minutes, "-1"), (minutes, "1e308")):
+        field.fill(invalid)
+        expect(panel).not_to_contain_text(re.compile("Time value|Infinity|NaN"))
+        field.fill("80")

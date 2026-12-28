@@ -96,6 +96,20 @@ export interface OverviewResponse {
 }
 
 
+export interface OperationsResponse {
+  as_of: string;
+  last_rollup: string | null;
+  completed_days: number;
+  expected_days: number;
+  failed_days: number;
+  collectors: { recent: number; stale: number; waiting: number };
+  budget: {
+    spent_usd: number;
+    limit_usd: number;
+    state: "off" | "normal" | "warning" | "reached";
+  };
+}
+
 export interface OverviewTodayResponse {
   active_users: number | null;
   sessions: number | null;

@@ -1,5 +1,5 @@
 import { ApiError } from "../src/api/client";
-import type { SessionsResponse, TicketsResponse } from "../src/api/types";
+import type { OperationsResponse, OverviewResponse, SessionsResponse, TicketsResponse } from "../src/api/types";
 import raw from "./sample.json?raw";
 
 export { ApiError };
@@ -40,8 +40,30 @@ function filteredTickets(source: TicketsResponse, filters: Filters): TicketsResp
   }};
 }
 
+function sampleOperations(): OperationsResponse {
+  const today = String(sample.date);
+  const overview = (sample["30"] as Records).overview as OverviewResponse;
+  const history = overview.cost_trend.filter(point => point.date < today);
+  const month = history.filter(point => point.date.startsWith(today.slice(0, 7)));
+  const spent = Number(month.reduce((sum, point) => sum + point.cost_usd, 0).toFixed(2));
+  const limit = 800;
+  return {
+    as_of: today + "T12:00:00Z",
+    last_rollup: history.at(-1)?.date ?? null,
+    completed_days: month.length,
+    expected_days: Number(today.slice(8)) - 1,
+    failed_days: 0,
+    collectors: { recent: 9, stale: 2, waiting: 1 },
+    budget: {
+      spent_usd: spent, limit_usd: limit,
+      state: spent >= limit ? "reached" : spent >= limit * 0.8 ? "warning" : "normal",
+    },
+  };
+}
+
 export async function apiGet(path: string, params: Filters = {}) {
   const route = decodeURIComponent(path.slice(5));
+  if (route === "overview/operations") return sampleOperations();
   const window = sample[params.days ?? period(params.from,params.to)] as Records;
   let key = route;
   if (route === "extra-usage") key += "/" + params.days;

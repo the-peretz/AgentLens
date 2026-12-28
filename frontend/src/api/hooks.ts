@@ -24,6 +24,7 @@ import type {
   MultiSeatTimeline,
   MeResponse,
   ModelMixResponse,
+  OperationsResponse,
   OverviewResponse,
   OverviewTodayResponse,
   PullRequestDetailResponse,
@@ -118,6 +119,14 @@ export function useOverview(range: Range, group?: string) {
         group,
       }),
     retry,
+  });
+}
+
+export function useOperations() {
+  return useQuery({
+    queryKey: ["operations"],
+    queryFn: () => apiGet<OperationsResponse>("/api/overview/operations"),
+    refetchInterval: LIVE_REFETCH_INTERVAL_MS,
   });
 }
 

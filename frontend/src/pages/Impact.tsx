@@ -2,6 +2,8 @@ import { Link, useLocation, useNavigate } from "react-router";
 import { useImpact, usePullRequests } from "../api/hooks";
 import type { ImpactResponse, ImpactUserRow } from "../api/types";
 import { ClaudePrsImpactCard } from "../components/ClaudePrsImpactCard";
+import { PrReturn } from "../components/PrReturn";
+import { useViewer } from "../lib/viewer";
 import { ClaudePrsQuery } from "../components/ClaudePrsQuery";
 import { DivergingBars } from "../components/charts/DivergingBars";
 import { Avatar } from "../components/ui/Avatar";
@@ -225,6 +227,7 @@ function ImpactToolbarTitle() {
 }
 
 export function Impact() {
+  const { isAdmin } = useViewer();
   const range = useDateRange();
   const location = useLocation();
   const navigate = useNavigate();
@@ -246,7 +249,12 @@ export function Impact() {
   if (!impact.data) return <ErrorState label="Couldn't load impact data" />;
   const prsCard = (
     <ClaudePrsQuery query={pullRequests}>
-      {(data) => <ClaudePrsImpactCard data={data} />}
+      {(data) => (
+        <>
+          <ClaudePrsImpactCard data={data} />
+          {isAdmin && <PrReturn summary={data.summary} />}
+        </>
+      )}
     </ClaudePrsQuery>
   );
   if (hasNoImpactData(impact.data))
