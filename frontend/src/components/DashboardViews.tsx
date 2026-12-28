@@ -23,11 +23,13 @@ const icon =
 
 type Props = {
   viewerKey: string | null;
+  checkingCoverage: boolean;
+  coverageFailed: boolean;
   filter: ReactNode;
   children: Record<Section, ReactNode>;
 };
 
-export function DashboardViews({ viewerKey, filter, children }: Props) {
+export function DashboardViews({ viewerKey, filter, children, checkingCoverage, coverageFailed }: Props) {
   const { isAdmin, isLoading } = useViewer();
   const { from, to } = useDateRange();
   const { group } = useGroupFilter();
@@ -240,9 +242,9 @@ export function DashboardViews({ viewerKey, filter, children }: Props) {
           </div>
         </div>
       )}
-      {!pending && !has("users") && (
+      {!pending && !checkingCoverage && (signalsFailed || coverageFailed || (!children.native && !has("users"))) && (
         <p role="status" className="rounded-lg border border-hairline p-4 text-sm text-muted">
-          {signalsFailed ? "Couldn’t check telemetry availability." :
+          {signalsFailed || coverageFailed ? "Couldn’t check telemetry availability." :
             "No CLI activity rollups yet. Analytics appear as matching telemetry arrives."}
         </p>
       )}

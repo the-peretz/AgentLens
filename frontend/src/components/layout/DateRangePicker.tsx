@@ -103,7 +103,7 @@ export function DateRangePicker({
               onClick={() => range.preset(days)}
               aria-pressed={active}
               className={[
-                "rounded-md px-2.5 py-1 text-[12px] font-medium",
+                "rounded-md px-1.5 sm:px-2.5 py-1 text-[12px] font-medium",
                 active
                   ? "bg-accent-bg text-accent"
                   : "text-muted hover:text-primary",
@@ -124,7 +124,7 @@ export function DateRangePicker({
               onClick={() => setOpen((o) => !o)}
               aria-expanded={open}
               aria-haspopup="dialog"
-              className="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[12px] font-medium text-muted hover:text-primary"
+              className="flex items-center gap-1.5 rounded-md px-1.5 sm:px-2.5 py-1 text-[12px] font-medium text-muted hover:text-primary"
             >
               <Calendar size={13} strokeWidth={1.6} />
               <span>

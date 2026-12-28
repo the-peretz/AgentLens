@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { NavLink, useSearchParams } from "react-router";
 import {
+  Activity,
   ChevronLeft,
   ChevronRight,
   DollarSign,
@@ -97,6 +98,7 @@ const NAV_GROUPS: NavGroup[] = [
       },
       ...(publicTour ? [] : [
       { label: "Personal usage", href: "/personal", icon: FileChartColumn },
+      { label: "Telemetry Coverage", href: "/telemetry-coverage", icon: Activity },
       { label: "Connections", href: "/connections", icon: Settings },
       ]),
       { label: "Desktop", href: "/cowork", icon: Monitor },
@@ -162,13 +164,22 @@ export function Sidebar() {
   const displayName = displayNameFromEmail(email);
   const [searchParams] = useSearchParams();
   const activeGroup = searchParams.get("group");
-  const [collapsed, setCollapsed] = useState<boolean>(() =>
+  const [storedCollapsed, setCollapsed] = useState<boolean>(() =>
     readStoredCollapsed(),
   );
+  const [narrow, setNarrow] = useState(() => window.innerWidth < 768);
+  useEffect(() => {
+    const media = window.matchMedia("(max-width: 767px)");
+    const sync = () => setNarrow(media.matches);
+    media.addEventListener("change", sync);
+    return () => media.removeEventListener("change", sync);
+  }, []);
+  const collapsed = storedCollapsed || narrow;
+
   function destination(item: NavItem) {
     const query = new URLSearchParams();
     if (item.groupAware && activeGroup) query.set("group", activeGroup);
-    if (publicTour) {
+    if (publicTour || item.href === "/telemetry-coverage") {
       for (const name of ["from", "to"]) {
         const value = searchParams.get(name);
         if (value) query.set(name, value);
@@ -188,10 +199,10 @@ export function Sidebar() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, String(collapsed));
+      localStorage.setItem(STORAGE_KEY, String(storedCollapsed));
     } catch {
     }
-  }, [collapsed]);
+  }, [storedCollapsed]);
 
   const toggleCollapsed = useCallback(() => setCollapsed((c) => !c), []);
 
@@ -233,6 +244,7 @@ export function Sidebar() {
                 key={item.href}
                 to={destination(item)}
                 end={item.end}
+                aria-label={item.label}
                 title={collapsed ? item.label : undefined}
                 className={({ isActive }) =>
                   [
@@ -278,7 +290,7 @@ export function Sidebar() {
           onClick={toggleCollapsed}
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
           aria-pressed={collapsed}
-          className="flex h-6 w-6 flex-none items-center justify-center rounded-md text-faint hover:bg-card-alt hover:text-primary"
+          className="hidden md:flex h-6 w-6 flex-none items-center justify-center rounded-md text-faint hover:bg-card-alt hover:text-primary"
         >
           {collapsed ? (
             <ChevronRight size={14} strokeWidth={1.4} />

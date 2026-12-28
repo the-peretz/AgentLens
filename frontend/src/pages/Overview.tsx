@@ -1,7 +1,7 @@
 import { useTelemetry } from "../lib/telemetry";
 import { Link } from "react-router";
 import { ApiError } from "../api/client";
-import { useGroups, useOverview, useOverviewToday } from "../api/hooks";
+import { useGroups, useOverview, useOverviewToday, useTelemetryCoverage } from "../api/hooks";
 import type { OverviewResponse, TopModel, TopSkill } from "../api/types";
 import { Card } from "../components/ui/Card";
 import { StatTile } from "../components/ui/StatTile";
@@ -14,6 +14,7 @@ import { Bars } from "../components/charts/Bars";
 import { chartColor } from "../components/charts/chartTheme";
 import { LiveBanner } from "../components/layout/LiveBanner";
 import { OperationsPanel } from "../components/OperationsPanel";
+import { NativeActivity } from "../components/NativeActivity";
 import { DashboardViews } from "../components/DashboardViews";
 import { storageKey } from "../lib/dashboardViews";
 import { GroupFilter } from "../components/GroupFilter";
@@ -46,6 +47,8 @@ export function Overview() {
   const { isAdmin, demo } = viewer;
   const key = storageKey(viewer);
   const range = useDateRange();
+  const coverage = useTelemetryCoverage(range);
+  const data = coverage.data;
   const days = daySpan(range.from, range.to);
   const { group } = useGroupFilter();
   const groups = useGroups();
@@ -71,6 +74,8 @@ export function Overview() {
     <DashboardViews
       key={key}
       viewerKey={key}
+      checkingCoverage={coverage.isLoading}
+      coverageFailed={coverage.isError}
       filter={
         <div className="flex flex-col items-end gap-1">
           <GroupFilter matchedCount={matchedCount} />
@@ -84,6 +89,9 @@ export function Overview() {
       }
     >
       {{
+        native: data && (data.receiver_enabled || Object.values(data.native).some(s => s.latest_at)) && (
+          <NativeActivity data={data} />
+        ),
         today: counts && (
           <>
             <LiveBanner visible={todayDegraded} />

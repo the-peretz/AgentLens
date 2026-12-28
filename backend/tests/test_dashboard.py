@@ -722,3 +722,79 @@ def test_telemetry_visibility(page):
     expect(nav.get_by_role("link", name="Users", exact=True)).to_have_count(0)
     expect(page.locator("[data-dashboard-section]")).to_have_count(0)
     expect(nav.get_by_role("link", name="Personal usage")).to_be_visible()
+
+
+def coverage_fixture(page, *, admin=False, security=False, custom=()):
+    viewer = dict(email="member@example.org", demo=False, is_admin=admin, is_security=security)
+    native = {
+        name: dict(count=0, latest_at=None, measures={})
+        for name in ("logs", "metrics", "traces")
+    }
+    data = dict(receiver_enabled=True, custom_signals=list(custom), native=native)
+    page.route("**/api/me", lambda route: route.fulfill(json=viewer))
+    page.route("**/api/telemetry", lambda route: route.fulfill(json=list(custom)))
+    page.route("**/api/telemetry/coverage?*", lambda route: route.fulfill(json=data))
+    return data
+
+
+def test_coverage_empty_and_partial(page):
+    data = coverage_fixture(page)
+    data["receiver_enabled"] = False
+    page.goto("http://localhost/telemetry-coverage?from=2026-02-01&to=2026-02-07")
+    expect(page.get_by_text("Receiver disabled")).to_be_visible(timeout=2500)
+    expect(page.get_by_text("No retained activity")).to_have_count(3)
+    expect(page.get_by_role("link", name="Setup guide")).to_have_attribute(
+        "href", re.compile(r"the-peretz/AgentLens/blob/main/docs/native-telemetry.md$")
+    )
+    data["receiver_enabled"] = True
+    data["native"]["logs"]["latest_at"] = "2026-02-03T10:30:00Z"
+    with page.expect_request("**/api/telemetry/coverage?*") as request:
+        page.get_by_role("button", name="7d").click()
+    assert parse_qs(urlsplit(request.value.url).query) == parse_qs(urlsplit(page.url).query)
+    expect(page.get_by_text("No records in range")).to_be_visible()
+    expect(page.get_by_text("2026-02-03 10:30 UTC", exact=False)).to_be_visible()
+
+
+@pytest.mark.parametrize("admin,security", [(True, False), (False, True), (False, False)])
+def test_coverage_native_roles(page, admin, security):
+    data = coverage_fixture(page, admin=admin, security=security)
+    data["native"]["metrics"].update(
+        count=4, latest_at="2026-02-03T10:30:00Z",
+        measures=dict(input_tokens=0, cost_usd=2.34, safety_events=2, pull_requests=3),
+    )
+    page.goto("http://localhost/?from=2026-02-01&to=2026-02-07")
+    section = page.locator('[data-dashboard-section="native"]')
+    expect(section).to_contain_text("Native Claude activity", timeout=2500)
+    expect(section.locator("dd", has_text=re.compile("^0$"))).to_have_count(1)
+    expect(section).not_to_contain_text("Output tokens")
+    expect(page.get_by_text("No CLI activity rollups", exact=False)).to_have_count(0)
+    expect(section.get_by_text("$2.34")).to_have_count(int(admin))
+    expect(section.get_by_text("Safety events")).to_have_count(int(security))
+    page.get_by_role("navigation", name="Primary").get_by_text("Telemetry Coverage").click()
+    expect(page).to_have_url(re.compile(r"telemetry-coverage\?from=2026-02-01&to=2026-02-07"))
+    expect(page.get_by_text("searchable pull requests", exact=False)).to_be_visible()
+    expect(page.get_by_text("$2.34")).to_have_count(int(admin))
+    expect(page.get_by_text("Safety events")).to_have_count(int(security))
+    page.set_viewport_size({"width": 390, "height": 844})
+    expect(page.get_by_text("Input tokens", exact=True)).to_be_visible()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def test_coverage_mixed_layout_migration(page):
+    data = coverage_fixture(page, custom=["users", "session-counts"])
+    for name, requests in [("logs", 17), ("traces", 19)]:
+        data["native"][name].update(
+            count=requests, latest_at="2026-02-03T10:30:00Z", measures=dict(requests=requests)
+        )
+    page.add_init_script("""localStorage.setItem('agentlens:dashboard:v1:live:member@example.org',
+        JSON.stringify({layout: {order: ['kpis','today','operations','charts','rankings'],
+                                hidden: ['today']}}))""")
+    page.goto("http://localhost/?from=2026-02-01&to=2026-02-07&group=Platform")
+    section = page.locator('[data-dashboard-section="native"]')
+    expect(section).to_contain_text("Organization-wide", timeout=2500)
+    expect(section.locator("dd")).to_have_text(["17", "19"])
+    expect(page.get_by_text("Total sessions", exact=True)).to_be_visible()
+    expect(page.get_by_text("Sessions today", exact=True)).to_have_count(0)
+    page.get_by_role("button", name="Customize").click()
+    page.get_by_role("checkbox", name="Native Claude activity").uncheck()
+    expect(section).to_have_count(0)

@@ -1582,3 +1582,15 @@ export interface SubagentUserDetailResponse {
     attribution: SubagentAttribution;
   }>;
 }
+
+export interface NativeSignal {
+  count: number;
+  latest_at: string | null;
+  measures: Record<string, number>;
+}
+
+export interface TelemetryCoverageResponse {
+  receiver_enabled: boolean;
+  custom_signals: string[];
+  native: Record<"logs" | "metrics" | "traces", NativeSignal>;
+}

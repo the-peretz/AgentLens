@@ -2,6 +2,7 @@ import { isValidIsoDate } from "./useDateRange";
 import type { ViewerState } from "./viewer";
 
 export const labels = {
+  native: "Native Claude activity",
   today: "Today",
   operations: "Operations",
   kpis: "KPIs",
@@ -43,11 +44,14 @@ function readLayout(value: unknown): Layout | null {
   const { order, hidden } = value as Partial<Layout>;
   if (
     !sectionList(order) ||
-    order.length !== sections.length ||
     !sectionList(hidden)
   )
     return null;
-  return { order, hidden };
+  // v1 layouts saved before native telemetry keep their previous order.
+  if (order.length === sections.length - 1 && !order.includes("native")) {
+    return { order: [...order, "native"], hidden };
+  }
+  return order.length === sections.length ? { order, hidden } : null;
 }
 
 function readView(value: unknown): View | null {

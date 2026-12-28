@@ -13,7 +13,7 @@ import { useViewer } from "../../lib/viewer";
 type RangeControl = "custom" | "presets" | "none";
 
 function rangeControlForPath(pathname: string): RangeControl {
-  if (pathname === "/" || pathname === "/users") return "custom";
+  if (pathname === "/" || pathname === "/users" || pathname === "/telemetry-coverage") return "custom";
   if (
     pathname === "/sessions" ||
     pathname === "/usage" ||
@@ -64,7 +64,7 @@ export function Topbar() {
   const rangeControl = rangeControlForPath(pathname);
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-3 border-b border-hairline bg-card px-6">
+    <header className="sticky top-0 z-20 flex min-h-14 flex-wrap items-center gap-2 border-b border-hairline bg-card px-3 py-2 lg:gap-3 lg:px-6">
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {header && (
           <>
@@ -82,14 +82,16 @@ export function Topbar() {
 
       {demo && pathname !== "/personal" && <span className="text-xs text-accent">Synthetic data</span>}
       {rangeControl !== "none" && (
-        <DateRangePicker
-          range={range}
-          showCustomRange={rangeControl === "custom"}
-        />
+        <div className="max-lg:order-last max-lg:w-full max-lg:flex max-lg:justify-end">
+          <DateRangePicker
+            range={range}
+            showCustomRange={rangeControl === "custom"}
+          />
+        </div>
       )}
 
       <div className="flex items-center gap-2 text-[12px] text-faint">
-        <span>Updated {fmtRelative(lastUpdated.toISOString(), now)}</span>
+        <span className="hidden lg:inline">Updated {fmtRelative(lastUpdated.toISOString(), now)}</span>
         <button
           type="button"
           onClick={handleRefresh}
@@ -103,7 +105,7 @@ export function Topbar() {
       <ThemeToggle />
 
       <div
-        className="flex h-[26px] w-[26px] flex-none items-center justify-center rounded-full text-[10.5px] font-semibold"
+        className="hidden sm:flex h-[26px] w-[26px] flex-none items-center justify-center rounded-full text-[10.5px] font-semibold"
         style={{ background: `hsl(${hue} 45% 32%)`, color: "#dff2f8" }}
         title={identity}
       >

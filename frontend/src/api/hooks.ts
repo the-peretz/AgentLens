@@ -1,3 +1,4 @@
+import { useViewer } from "../lib/viewer";
 import { useTelemetry } from "../lib/telemetry";
 import { useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -46,6 +47,7 @@ import type {
   SubagentsResponse,
   SubagentTypeDetailResponse,
   SubagentUserDetailResponse,
+  TelemetryCoverageResponse,
   TicketDetailResponse,
   TicketsResponse,
   UsageGroupBy,
@@ -108,6 +110,16 @@ function useNoRetryOn4xx() {
   );
 }
 
+
+export function useTelemetryCoverage({ from, to }: Range) {
+  const { email, isAdmin, isSecurity, isLoading } = useViewer();
+  return useQuery({
+    enabled: import.meta.env.MODE !== "tour" && !isLoading && !!email,
+    queryKey: ["telemetry-coverage", email, isAdmin, isSecurity, from, to],
+    queryFn: () => apiGet<TelemetryCoverageResponse>("/api/telemetry/coverage", { from, to }),
+    retry: useNoRetryOn4xx(),
+  });
+}
 
 export function useOverview(range: Range, group?: string) {
   const retry = useNoRetryOn4xx();
