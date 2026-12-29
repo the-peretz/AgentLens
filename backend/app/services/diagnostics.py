@@ -1,8 +1,9 @@
 """Admin health from bounded arrival counters and retained measurement keys."""
 
 import datetime as dt
+from typing import cast
 
-from sqlalchemy import Connection, delete, func, select
+from sqlalchemy import Connection, Table, delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -38,7 +39,7 @@ def record_export(
     rejected: int,
     error: str | None,
 ) -> None:
-    table = OtlpDiagnostic.__table__
+    table = cast(Table, OtlpDiagnostic.__table__)
     conn.execute(delete(table).where(table.c.date < _start(now, days)))
     counts = {
         "exports": 1,
@@ -95,7 +96,8 @@ def _signals(db: Session, now: dt.datetime, first: dt.date, enabled: bool) -> li
         counts = {
             key: sum(getattr(r, key) for r in rows) for key in ("exports", "accepted", *ERRORS)
         }
-        missing = [key for key in expected if not fields.get(signal, {}).get(key)]
+        observed = fields.get(signal)
+        missing = [key for key in expected if observed is None or not observed[key]]
         issues = [action for key, action in ERRORS.items() if counts[key]]
         if accepted is None:
             status = "missing"
