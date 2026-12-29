@@ -905,3 +905,18 @@ class NativeObservation(Base):
     name: Mapped[str] = mapped_column(String(48))
     session_hash: Mapped[str | None] = mapped_column(String(64))
     measures: Mapped[dict] = mapped_column(JSONB)
+
+
+class OtlpDiagnostic(Base):
+    __tablename__ = "daily_otlp_diagnostics"
+
+    date: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    signal: Mapped[str] = mapped_column(String(8), primary_key=True)
+    last_received_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    last_accepted_at: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    exports: Mapped[int] = mapped_column(BigInteger)
+    accepted: Mapped[int] = mapped_column(BigInteger)
+    rejected: Mapped[int] = mapped_column(BigInteger)
+    unsupported: Mapped[int] = mapped_column(BigInteger)
+    malformed: Mapped[int] = mapped_column(BigInteger)
+    too_large: Mapped[int] = mapped_column(BigInteger)

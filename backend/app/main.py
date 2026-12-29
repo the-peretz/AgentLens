@@ -15,6 +15,7 @@ from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.api import (
+    admin,
     analytics,
     collector,
     cowork,
@@ -179,6 +180,7 @@ def create_app(
     def health() -> dict[str, str]:
         return {"status": "ok"}
 
+    app.include_router(admin.router)
     app.include_router(overview.router)
     app.include_router(usage.router)
     app.include_router(users.router)

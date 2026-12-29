@@ -294,4 +294,4 @@ def normalize(signal: str, body: bytes, media: str, compressed: bool, limit: int
         if media == PROTO
         else json.dumps(MessageToDict(response)).encode()
     )
-    return rows, payload
+    return rows, payload, rejected

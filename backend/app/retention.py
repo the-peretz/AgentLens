@@ -20,6 +20,10 @@ def cutoff(days: int) -> dt.date:
     return dt.datetime.now(dt.UTC).date() - dt.timedelta(days=days - 1)
 
 
+def diagnostics_days(days: int) -> int:
+    return min(days or 7, 7)
+
+
 def trim(report: dict | None, days: int) -> dict | None:
     if not report or not days:
         return report
@@ -32,6 +36,7 @@ def prune(days: int) -> None:
     if days <= 0:
         return
     first = cutoff(days)
+    diagnostics_first = cutoff(diagnostics_days(days))
     midnight = dt.datetime.combine(first, dt.time.min)
     with Session(get_engine()) as db, db.begin():
         if not db.scalar(text("SELECT pg_try_advisory_xact_lock(473180251)")):
@@ -42,7 +47,8 @@ def prune(days: int) -> None:
             if table.name.startswith("daily_") or table.name in {
                 "session_model_usage", "session_activity", "org_switches"
             }:
-                db.execute(delete(table).where(table.c.date < first))
+                start = diagnostics_first if table is m.OtlpDiagnostic.__table__ else first
+                db.execute(delete(table).where(table.c.date < start))
         db.execute(delete(m.SecurityEvent).where(
             m.SecurityEvent.occurred_at < midnight.replace(tzinfo=dt.UTC)
         ))
