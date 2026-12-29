@@ -60,11 +60,20 @@ def preferences(db: Session) -> Preferences:
 
 
 def save(db: Session, prefs: Preferences) -> None:
-    values = dict(preferences=prefs.model_dump(), updated_at=dt.datetime.now(dt.UTC))
+    now = dt.datetime.now(dt.UTC)
+    enabled = prefs.channels("alert") if prefs.monthly_budget_usd else []
+    # Preserve activation atomically across concurrent edits. Disabling clears the
+    # timestamp so re-enabling a channel starts a new opt-in period.
+    values: dict = {"preferences": prefs.model_dump()}
+    updates = values.copy()
+    for channel in ("email", "slack"):
+        key = f"alert_{channel}_since"
+        values[key] = now if channel in enabled else None
+        updates[key] = func.coalesce(getattr(Stored, key), now) if channel in enabled else None
     db.execute(
         insert(Stored)
         .values(id=1, **values)
-        .on_conflict_do_update(index_elements=["id"], set_=values)
+        .on_conflict_do_update(index_elements=["id"], set_=updates)
     )
     db.commit()
 
@@ -210,12 +219,18 @@ def tick(now: dt.datetime) -> None:
         scheduled = prefs.channels("report")
         if not alerts and not scheduled:
             return
-        updated = row.updated_at.date()
+        if end.day == 1:
+            activated = {"email": row.alert_email_since, "slack": row.alert_slack_since}
+            alerts = [
+                channel
+                for channel in alerts
+                if (since := activated[channel]) and since.astimezone(dt.UTC).date() < end
+            ]
         db.execute(delete(Delivery).where(Delivery.created_at < now - dt.timedelta(days=90)))
         db.commit()
         # On day one yesterday's month just closed. Keep checking for delayed rollups.
         start = (end - DAY).replace(day=1)
-        if alerts and (end.day != 1 or updated < end):
+        if alerts:
             budget = monthly(db, prefs, end, start)
             state = budget["state"]
             if state in ("warning", "reached"):

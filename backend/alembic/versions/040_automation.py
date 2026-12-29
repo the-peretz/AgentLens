@@ -15,7 +15,8 @@ def upgrade():
         "automation_preferences",
         sa.Column("id", sa.Integer(), primary_key=True, autoincrement=False),
         sa.Column("preferences", JSONB(), nullable=False),
-        sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("alert_email_since", sa.DateTime(timezone=True)),
+        sa.Column("alert_slack_since", sa.DateTime(timezone=True)),
         sa.CheckConstraint("id = 1"),
     )
     op.create_table(

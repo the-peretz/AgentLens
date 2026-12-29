@@ -232,3 +232,32 @@ def test_daily_native(client, database, monkeypatch):
     assert "Acme" in body and "Research" in body and "$80.00" in body
     tick(now + dt.timedelta(days=1))
     assert reports._email.call_count == 1 and reports._slack.call_count == 2
+
+
+def test_delayed_rollup_after_first_day_settings_change(client, database, monkeypatch):
+    from app.services import automation
+
+    clean(database)
+    configure(monkeypatch)
+    clock = Mock(wraps=dt, UTC=dt.UTC, timedelta=dt.timedelta)
+    monkeypatch.setattr(automation, "dt", clock)
+    rollover = dt.datetime(2030, 2, 1, tzinfo=dt.UTC)
+    yesterday = rollover - dt.timedelta(days=1)
+    clock.datetime.now.return_value = yesterday
+    prefs = dict(DEFAULTS, alert_email=True)
+    assert client.put(URL, json=prefs).is_success
+    automation.tick(rollover)
+    assert not reports._email.called
+
+    clock.datetime.now.return_value = rollover
+    assert client.put(URL, json=dict(prefs, report_email=True, hour_utc=12)).is_success
+    assert client.put(
+        URL, json=dict(prefs, report_email=True, hour_utc=12, alert_slack=True)
+    ).is_success
+    with Session(database) as db, db.begin():
+        db.add(DailyUserStats(date=yesterday.date(), user_email="user@example.org", cost_usd=99))
+        db.add(RollupRun(run_date=yesterday.date(), job="users", status="completed"))
+    automation.tick(rollover.replace(hour=2))
+    assert reports._email.call_count == 1
+    assert "2030-01" in reports._email.call_args.args[0]
+    assert not reports._slack.called

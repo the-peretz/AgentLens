@@ -928,7 +928,8 @@ class AutomationPreferences(Base):
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
     preferences: Mapped[dict] = mapped_column(JSONB)
-    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    alert_email_since: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
+    alert_slack_since: Mapped[dt.datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class AutomationDelivery(Base):
