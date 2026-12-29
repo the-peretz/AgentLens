@@ -18,6 +18,16 @@ function Editor({ preferences, configured }: AutomationSummary) {
     setEdits({ ...draft, ...patch });
   }
 
+  const deliveryEnabled = preferences.alert_email || preferences.alert_slack ||
+    preferences.report_email || preferences.report_slack;
+  function pauseDelivery() {
+    save.mutate({
+      ...preferences,
+      alert_email: false, alert_slack: false,
+      report_email: false, report_slack: false,
+    }, { onSuccess: () => setEdits(null) });
+  }
+
   const { source, frequency, monthly_budget_usd: limit, warning_percent: warning } = draft;
   const valid = limit >= 0 && limit <= 1e9 && Number(limit.toFixed(2)) === limit &&
     Number.isInteger(warning) && warning >= 1 && warning <= 99;
@@ -119,7 +129,9 @@ function Editor({ preferences, configured }: AutomationSummary) {
         {(!configured.email || !configured.slack) && <p>Configure destinations in team.env and restart the service.</p>}
         {blocked && <p role="alert">Clear selections for unconfigured channels to save.</p>}
         <div className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-hairline pt-3">
-          <span>Saving schedules delivery. No test message is sent.</span>
+          <span className="w-full">Saving applies your selections without sending a test message.</span>
+          {deliveryEnabled && <button type="button" className="py-2 font-medium text-warning"
+            onClick={pauseDelivery}>Pause all delivery</button>}
           <button className={button} disabled={!ready || blocked}>{save.isPending ? "Saving…" : "Save changes"}</button>
         </div>
         {save.isError && <p role="alert" className="text-danger">Couldn’t save changes. Check channel settings and try again.</p>}

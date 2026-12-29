@@ -55,7 +55,7 @@ function Signal({ row }: { row: WorkspaceDiagnostics["signals"][number] }) {
       <h3 className="font-semibold capitalize text-primary">{row.signal}</h3>
       <span className={`rounded-full px-2 py-0.5 font-medium ${colors[row.status]}`}>{statusLabels[row.status]}</span>
     </div>
-    <p>{row.exports} exports · {row.accepted} accepted · {row.rejected} rejected</p>
+    <p>{row.exports} {row.exports === 1 ? "export" : "exports"} · {row.accepted} accepted · {row.rejected} rejected</p>
     <p>Last received · {row.last_received_at ? fmtRelative(row.last_received_at) : "Unavailable"}</p>
     <p>Last accepted · {row.last_accepted_at ? fmtRelative(row.last_accepted_at) : "Unavailable"}</p>
     {row.malformed + row.unsupported + row.too_large > 0 &&
