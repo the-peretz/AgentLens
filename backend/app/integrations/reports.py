@@ -84,16 +84,29 @@ def _address(name: str) -> Address:
     return address
 
 
-def _email(body: str) -> None:
+def _email_message() -> EmailMessage:
     message = EmailMessage()
     message["From"] = _address("REPORT_EMAIL_FROM")
     message["To"] = _address("REPORT_EMAIL_TO")
-    message["Subject"] = "AgentLens CLI activity report"
-    message.set_content(body)
-    host = _required("SMTP_HOST")
+    return message
+
+
+def _smtp_port() -> int:
+    _required("SMTP_HOST")
     port = int(os.getenv("SMTP_PORT", "465"))
     if not 1 <= port <= 65535:
         raise ValueError("SMTP_PORT")
+    _required("SMTP_USER")
+    _required("SMTP_PASSWORD")
+    return port
+
+
+def _email(body: str, *, subject: str = "AgentLens CLI activity report") -> None:
+    message = _email_message()
+    message["Subject"] = subject
+    message.set_content(body)
+    port = _smtp_port()
+    host = _required("SMTP_HOST")
     user = _required("SMTP_USER")
     password = _required("SMTP_PASSWORD")
     with smtplib.SMTP_SSL(host, port, timeout=20, context=ssl.create_default_context()) as smtp:
@@ -101,10 +114,31 @@ def _email(body: str) -> None:
         smtp.send_message(message)
 
 
-def _slack(body: str) -> None:
+def _slack_channel() -> str:
     channel = _required("REPORT_SLACK_CHANNEL")
     if not re.fullmatch(r"[CG][A-Z0-9]+", channel):
         raise ValueError("REPORT_SLACK_CHANNEL")
+    _required("SLACK_BOT_TOKEN")
+    return channel
+
+
+def configured_channels() -> dict[str, bool]:
+    configured = {}
+    for name, validate in (
+        ("email", lambda: (_email_message(), _smtp_port())),
+        ("slack", _slack_channel),
+    ):
+        try:
+            validate()
+        except Exception:
+            configured[name] = False
+        else:
+            configured[name] = True
+    return configured
+
+
+def _slack(body: str) -> None:
+    channel = _slack_channel()
     client = WebApiSlackClient(_required("SLACK_BOT_TOKEN"), retry=False)
     blocks = [{"type": "section", "text": {"type": "plain_text", "text": body}}]
     client.post_message(channel, blocks, body)

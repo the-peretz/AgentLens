@@ -7,7 +7,21 @@ from sqlalchemy.orm import Session
 from app.models import CollectorDevice, DailyUserStats, RollupRun
 
 
-def operations_summary(db: Session, now: dt.datetime, limit: Decimal) -> dict:
+def budget_state(amount: Decimal | None, limit: Decimal, warning_percent: int) -> str:
+    if not limit:
+        return "off"
+    if amount is None:
+        return "unknown"
+    if amount >= limit:
+        return "reached"
+    if amount >= limit * warning_percent / 100:
+        return "warning"
+    return "normal"
+
+
+def operations_summary(
+    db: Session, now: dt.datetime, limit: Decimal, warning_percent: int = 80
+) -> dict:
     today = now.date()
     first = today.replace(day=1)
     successful = RollupRun.status == "completed"
@@ -35,14 +49,13 @@ def operations_summary(db: Session, now: dt.datetime, limit: Decimal) -> dict:
             DailyUserStats.date >= first, DailyUserStats.date < today
         )
     ).scalar_one()
-    if not limit:
-        level = "off"
-    elif amount >= limit:
-        level = "reached"
-    elif amount >= limit * Decimal("0.8"):
-        level = "warning"
-    else:
-        level = "normal"
+    budget = {
+        "spent_usd": float(amount),
+        "limit_usd": float(limit),
+        "state": budget_state(amount, limit, warning_percent),
+    }
+    if warning_percent != 80:
+        budget["warning_percent"] = warning_percent
 
     return {
         "as_of": now.isoformat(),
@@ -51,5 +64,5 @@ def operations_summary(db: Session, now: dt.datetime, limit: Decimal) -> dict:
         "expected_days": today.day - 1,
         "failed_days": failed,
         "collectors": {"recent": recent, "stale": stale, "waiting": waiting},
-        "budget": {"spent_usd": float(amount), "limit_usd": float(limit), "state": level},
+        "budget": budget,
     }

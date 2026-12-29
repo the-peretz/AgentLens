@@ -920,3 +920,22 @@ class OtlpDiagnostic(Base):
     unsupported: Mapped[int] = mapped_column(BigInteger)
     malformed: Mapped[int] = mapped_column(BigInteger)
     too_large: Mapped[int] = mapped_column(BigInteger)
+
+
+class AutomationPreferences(Base):
+    __tablename__ = "automation_preferences"
+    __table_args__ = (CheckConstraint("id = 1"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    preferences: Mapped[dict] = mapped_column(JSONB)
+    updated_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+
+
+class AutomationDelivery(Base):
+    __tablename__ = "automation_deliveries"
+
+    kind: Mapped[str] = mapped_column(String(10), primary_key=True)
+    period: Mapped[str] = mapped_column(String(10), primary_key=True)
+    channel: Mapped[str] = mapped_column(String(5), primary_key=True)
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(7))

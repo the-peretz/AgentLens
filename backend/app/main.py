@@ -133,8 +133,9 @@ def create_app(
             if demo_database != settings.agentlens_demo:
                 raise RuntimeError("Use separate databases for team and demo mode")
         from app.retention import retention
+        from app.services.automation import scheduler
 
-        async with retention(settings):
+        async with retention(settings), scheduler(settings):
             if mcp is None:
                 yield
                 return

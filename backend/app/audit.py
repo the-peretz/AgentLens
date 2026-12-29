@@ -15,6 +15,7 @@ from app.models import SecurityEvent
 log = logging.getLogger(__name__)
 
 ACTIONS = {
+    ("PUT", "/api/admin/automation"): "automation.update",
     ("POST", "/api/collector/pair"): "collector.pair",
     ("DELETE", "/api/collector"): "collector.revoke",
     ("POST", "/api/seats/upload"): "seats.upload",

@@ -17,6 +17,7 @@ from app.cache import TTLCache
 from app.config import get_settings
 from app.coralogix.client import CoralogixError, DataPrimeClient
 from app.services import overview as overview_svc
+from app.services.automation import preferences
 from app.services.operations import operations_summary
 from app.viewer import require_admin
 
@@ -68,4 +69,8 @@ def overview_today(
 
 @router.get("/operations", dependencies=[Depends(require_admin)])
 def operations(db: Session = Depends(get_db)) -> dict:
-    return operations_summary(db, dt.datetime.now(dt.UTC), get_settings().monthly_cli_budget_usd)
+    prefs = preferences(db)
+    now = dt.datetime.now(dt.UTC)
+    if prefs.source == "cli":
+        return operations_summary(db, now, prefs.monthly_budget_usd, prefs.warning_percent)
+    return operations_summary(db, now, get_settings().monthly_cli_budget_usd)
