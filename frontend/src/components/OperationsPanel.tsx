@@ -22,7 +22,9 @@ function Budget({ budget }: Pick<OperationsResponse, "budget">) {
           </span>
         )}
       </div>
-      {state === "off" ? (
+      {budget.measured === false ? (
+        <p>Spend unavailable · {state === "off" ? "Budget off" : `Budget ${fmtUsd(limit)}`}</p>
+      ) : state === "off" ? (
         <>
           <p>{fmtUsd(spent)} spent · Budget off</p>
           <p>Set <code>MONTHLY_CLI_BUDGET_USD</code> in team.env to enable warnings.</p>
@@ -73,7 +75,7 @@ export function OperationsPanel() {
           </div>
           {has("billing") && <div className="space-y-1 md:col-span-2 xl:col-span-1">
             <Budget budget={data.budget} />
-            {done < days && <p className="text-warning">Partial spend · CLI history is incomplete.</p>}
+            {data.budget.measured !== false && done < days && <p className="text-warning">Partial spend · CLI history is incomplete.</p>}
           </div>}
         </div>
       </Card>

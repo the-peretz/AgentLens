@@ -319,6 +319,11 @@ def test_operations_summary(database):
             rollover["completed_days"] == rollover["expected_days"] == rollover["failed_days"] == 0
         )
         assert rollover["budget"]["spent_usd"] == 0
+        assert rollover["budget"]["measured"] is False
+        later = now.replace(month=4)
+        db.add(m.DailyUserStats(date=later.date() - day, user_email="zero@example.org", cost_usd=0))
+        db.flush()
+        assert operations_summary(db, later, Decimal(0))["budget"]["measured"] is False
         db.rollback()
 
 

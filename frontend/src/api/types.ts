@@ -107,6 +107,7 @@ export interface OperationsResponse {
     spent_usd: number;
     limit_usd: number;
     warning_percent?: number;
+    measured?: boolean;
     state: "off" | "normal" | "warning" | "reached";
   };
 }

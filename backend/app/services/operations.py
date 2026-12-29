@@ -44,16 +44,20 @@ def operations_summary(
     ).one()
 
     total = func.sum(cast(DailyUserStats.cost_usd, Numeric))
-    amount = db.execute(
-        select(func.round(func.coalesce(total, 0), 2)).where(
-            DailyUserStats.date >= first, DailyUserStats.date < today
+    # Legacy rows default missing costs to zero. Match Workspace's positive-cost evidence.
+    measured = db.execute(
+        select(func.round(total, 2)).where(
+            DailyUserStats.date >= first, DailyUserStats.date < today, DailyUserStats.cost_usd > 0
         )
     ).scalar_one()
+    amount = measured if measured is not None else Decimal(0)
     budget = {
         "spent_usd": float(amount),
         "limit_usd": float(limit),
         "state": budget_state(amount, limit, warning_percent),
     }
+    if measured is None:
+        budget["measured"] = False
     if warning_percent != 80:
         budget["warning_percent"] = warning_percent
 

@@ -519,6 +519,26 @@ def test_operations_budget(page, state, spent, result):
         expect(panel.get_by_role("alert")).to_contain_text(f"Budget {state}")
 
 
+@pytest.mark.parametrize(("state", "limit"), [("off", 0), ("normal", 100)])
+def test_operations_unmeasured_spend(page, state, limit):
+    data = {
+        "last_rollup": None,
+        "expected_days": 4,
+        "completed_days": 0,
+        "failed_days": 0,
+        "collectors": {"recent": 0, "stale": 0, "waiting": 0},
+        "budget": {"state": state, "spent_usd": 0, "limit_usd": limit, "measured": False},
+    }
+    page.route("**/api/overview/operations", lambda route: route.fulfill(json=data))
+    page.goto("http://localhost/")
+    panel = page.get_by_label("Operations")
+    expect(panel).to_contain_text("Spend unavailable")
+    expect(panel).not_to_contain_text("$0.00")
+    expect(panel).not_to_contain_text("remaining")
+    expect(panel).not_to_contain_text("Partial spend")
+    expect(panel.get_by_role("progressbar")).to_have_count(0)
+
+
 def test_operations_and_roi_hidden_from_members(page):
     requests = []
     page.route("**/api/me", team_viewer)
