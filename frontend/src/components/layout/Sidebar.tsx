@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { NavLink, useSearchParams } from "react-router";
 import {
   Activity,
+  Building2,
   ChevronLeft,
   ChevronRight,
   DollarSign,
@@ -141,6 +142,11 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Admin",
     items: [
       {
+        label: "Workspace",
+        href: "/workspace",
+        icon: Building2,
+      },
+      {
         label: "Seat Adoption",
         href: "/seats",
         icon: UserCog,
@@ -194,7 +200,9 @@ export function Sidebar() {
       (group.label !== "Security" || isSecurity),
   ).map((group) => ({
     ...group,
-    items: group.items.filter((item) => supports(item.href)),
+    items: group.items.filter((item) =>
+      supports(item.href) && (item.href !== "/workspace" || (!demo && !publicTour)),
+    ),
   })).filter((group) => group.items.length > 0);
 
   useEffect(() => {

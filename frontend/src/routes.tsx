@@ -8,6 +8,7 @@ export const routes: RouteObject[] = [
     element: <AppShell />,
     children: [
       ...analyticsRoutes,
+      { path: "workspace", element: lazyPage(() => import("./pages/Workspace"), "Workspace") },
       { path: "telemetry-coverage", element: lazyPage(() => import("./pages/TelemetryCoverage"), "TelemetryCoverage") },
       { path: "connections", element: lazyPage(() => import("./pages/Connections"), "Connections") },
       { path: "personal", element: lazyPage(() => import("./pages/Personal"), "Personal") },

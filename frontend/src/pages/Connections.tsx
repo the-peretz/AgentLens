@@ -148,6 +148,9 @@ export function Connections() {
   usePageTitle("Connections", "Account and access");
   const { demo, isAdmin } = useViewer();
   return <div className="grid max-w-3xl gap-4 text-sm">
+    {isAdmin && !demo && <Card title="Workspace" actions={<Link to="/workspace" className="text-accent">Open workspace →</Link>}>
+      <p className="text-muted">Check telemetry, set a budget and schedule team reports.</p>
+    </Card>}
     <Card title="Background collection" actions={<Link to="/personal" className="text-accent">Personal usage →</Link>}>
       <p className="text-muted">Schedule local Claude Code, Codex and Cursor reports. Team users can pair a device to sync daily totals.</p>
     </Card>

@@ -18,7 +18,7 @@ function Budget({ budget }: Pick<OperationsResponse, "budget">) {
         <h3 className="font-semibold text-primary">Monthly CLI budget</h3>
         {(warning || reached) && (
           <span role="alert" className={`rounded px-2 py-0.5 font-semibold ${reached ? "bg-danger-bg text-danger" : "bg-warning-bg text-warning"}`}>
-            Budget {state} · {reached ? "100%+" : "80%+"}
+            Budget {state} · {reached ? "100%+" : `${budget.warning_percent ?? 80}%+`}
           </span>
         )}
       </div>

@@ -106,6 +106,7 @@ export interface OperationsResponse {
   budget: {
     spent_usd: number;
     limit_usd: number;
+    warning_percent?: number;
     state: "off" | "normal" | "warning" | "reached";
   };
 }
@@ -1593,4 +1594,62 @@ export interface TelemetryCoverageResponse {
   receiver_enabled: boolean;
   custom_signals: string[];
   native: Record<"logs" | "metrics" | "traces", NativeSignal>;
+}
+
+export interface WorkspaceDiagnostics {
+  workspace: { org: string; team: string };
+  configured: { otlp: boolean; ingest: boolean; coralogix: boolean; retention_days: number };
+  window_start: string;
+  steps: { title: string; complete: boolean; action: string }[];
+  operations: Omit<OperationsResponse, "budget">;
+  signals: {
+    signal: "logs" | "metrics" | "traces";
+    status: "fresh" | "stale" | "missing";
+    exports: number;
+    accepted: number;
+    rejected: number;
+    malformed: number;
+    unsupported: number;
+    too_large: number;
+    last_received_at: string | null;
+    last_accepted_at: string | null;
+    missing_fields: string[];
+    issues: string[];
+  }[];
+}
+
+export interface AutomationPreferences {
+  source: "cli" | "logs" | "metrics";
+  monthly_budget_usd: number;
+  warning_percent: number;
+  frequency: "daily" | "weekly";
+  weekday_utc: number;
+  hour_utc: number;
+  alert_email: boolean;
+  alert_slack: boolean;
+  report_email: boolean;
+  report_slack: boolean;
+}
+
+export interface AutomationSummary {
+  preferences: AutomationPreferences;
+  configured: { email: boolean; slack: boolean };
+  deliveries: {
+    kind: "warning" | "reached" | "daily" | "weekly";
+    period: string;
+    channel: "email" | "slack";
+    status: "pending" | "sent" | "failed";
+    created_at: string;
+  }[];
+}
+
+export interface AutomationPreview {
+  body: string;
+  budget: {
+    state: "off" | "unknown" | "normal" | "warning" | "reached";
+    spent_usd: number | null;
+    covered_days: number;
+    expected_days: number;
+    partial: boolean;
+  };
 }

@@ -1,10 +1,14 @@
 import { useViewer } from "../lib/viewer";
 import { useTelemetry } from "../lib/telemetry";
 import { useCallback } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, apiGet } from "./client";
 import type { DateRange } from "../lib/useDateRange";
 import type {
+  AutomationPreferences,
+  AutomationPreview,
+  AutomationSummary,
+  WorkspaceDiagnostics,
   ContextResponse,
   CoworkHookRow,
   CoworkMcpResponse,
@@ -778,5 +782,54 @@ export function useSecurityAudit() {
   return useQuery({
     queryKey: ["security-audit"],
     queryFn: () => apiGet<{ events: AuditEvent[] }>("/api/security/audit"),
+  });
+}
+
+export function useWorkspaceDiagnostics() {
+  return useQuery({
+    queryKey: ["workspace-diagnostics"],
+    queryFn: () => apiGet<WorkspaceDiagnostics>("/api/admin/diagnostics"),
+    retry: false,
+  });
+}
+
+const automationPath = "/api/admin/automation";
+
+export function useAutomation() {
+  return useQuery({
+    queryKey: ["automation"],
+    queryFn: () => apiGet<AutomationSummary>(automationPath),
+    retry: false,
+  });
+}
+
+export function useAutomationPreview(
+  params: Pick<AutomationPreferences, "source" | "frequency" | "monthly_budget_usd" | "warning_percent">,
+  enabled: boolean,
+) {
+  return useQuery({
+    queryKey: ["automation-preview", params],
+    queryFn: () => apiGet<AutomationPreview>(automationPath + "/preview", params),
+    enabled,
+    retry: false,
+  });
+}
+
+export function useSaveAutomation() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: async (preferences: AutomationPreferences) => {
+      const response = await fetch(automationPath, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(preferences),
+      });
+      if (!response.ok) throw new ApiError(response.status, "Couldn’t save automation");
+      return (await response.json()) as AutomationSummary;
+    },
+    onSuccess: (result) => {
+      client.setQueryData(["automation"], result);
+      void client.invalidateQueries({ queryKey: ["operations"] });
+    },
   });
 }
