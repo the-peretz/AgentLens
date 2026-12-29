@@ -23,6 +23,18 @@
 
 [Explore the public dashboard](https://the-peretz.github.io/AgentLens/) with 30 days of fictional data. Check [Security](https://the-peretz.github.io/AgentLens/#/security) and [Seat Adoption](https://the-peretz.github.io/AgentLens/#/seats), review [engineering impact](https://the-peretz.github.io/AgentLens/#/impact), or open a [pull request](https://the-peretz.github.io/AgentLens/#/pull-requests) to trace its cost, author, repository, ticket and sessions. The tour runs entirely in your browser. Use the local demo for Connections and private configuration.
 
+## Set up an organization or team
+
+Run the [workspace wizard](docs/workspaces.md) from a checkout with Python 3 and Docker Compose. Each organization and team gets its own sign-in address, credentials, PostgreSQL storage and dashboard. Existing single-team installations can keep using `scripts/team`.
+
+```sh
+python3 scripts/workspace.py init acme engineering
+```
+
+After sign-in, admins can check which telemetry arrived, diagnose incomplete exports and choose one source for monthly cost alerts. Preview daily or weekly reports before enabling email or Slack in [Workspace](docs/self-hosting.md#workspace-automation).
+
+[![Workspace setup, diagnostics and delivery preview using synthetic team data](docs/images/workspace.png)](docs/workspaces.md)
+
 ## Personal usage without Docker
 
 Use the [offline importer](collector/) to summarize selected Claude Code or Codex JSONL sessions and Cursor usage CSV files. Generate a private HTML report with Python 3.11 or newer, or open its JSON output under **Activity → Personal usage** in an existing dashboard.
@@ -65,15 +77,15 @@ The demo binds to loopback and shows both administrator and security views. It i
 Run these commands from the repository root with the [current Compose override](compose.image.yml). Docker selects Linux ARM64 on Apple Silicon and Linux amd64 on Intel and AMD systems. Use the Compose files from the same release as the image. For team upgrades, read the [migration notes](docs/releases/v0.2.0.md#upgrading) first.
 
 ```sh
-docker pull ghcr.io/the-peretz/agentlens:v0.3.0
+docker pull ghcr.io/the-peretz/agentlens:v0.4.0
 docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build
 ```
 
-For offline image loading, download the archive and matching checksum from the [release assets](https://github.com/the-peretz/AgentLens/releases/tag/v0.3.0). Use `arm64` for Apple Silicon or `amd64` for Intel and AMD. Compose still needs the PostgreSQL and Python images.
+For offline image loading, download the archive and matching checksum from the [release assets](https://github.com/the-peretz/AgentLens/releases/tag/v0.4.0). Use `arm64` for Apple Silicon or `amd64` for Intel and AMD. Compose still needs the PostgreSQL and Python images.
 
 ```sh
 arch=arm64
-archive="agentlens-v0.3.0-linux-$arch.tar.gz"
+archive="agentlens-v0.4.0-linux-$arch.tar.gz"
 shasum -a 256 -c "$archive.sha256" && docker load -i "$archive"
 docker compose -f docker-compose.yml -f compose.image.yml up -d --no-build --pull missing
 ```

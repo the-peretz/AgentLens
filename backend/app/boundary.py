@@ -53,7 +53,9 @@ class IdentityBoundary:
                 outgoing["X-Content-Type-Options"] = "nosniff"
                 outgoing["X-Frame-Options"] = "DENY"
                 outgoing["Referrer-Policy"] = "no-referrer"
-                outgoing["Content-Security-Policy"] = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+                outgoing["Content-Security-Policy"] = (
+                    "frame-ancestors 'none'; base-uri 'self'; object-src 'none'"
+                )
                 if not path.startswith("/assets/"):
                     outgoing["Cache-Control"] = "no-store"
             await send(message)

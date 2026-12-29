@@ -36,3 +36,7 @@ The demo check serves the static files inside Chromium's request handler. It nee
 From `backend`, run `uv run --locked python -m pytest -q tests/test_otlp.py tests/test_coverage.py tests/test_native_dashboard.py` after building the frontend. These tests submit synthetic OTLP requests to a team configuration through FastAPI TestClient. They check retries, authentication, privacy, deletion, role filtering, date boundaries and the resulting Overview and Telemetry Coverage pages. No live Claude account or SIEM is required.
 
 To regenerate the documentation screenshot from those fixtures, run `CAPTURE_COVERAGE=1 uv run --locked python -m pytest -q tests/test_native_dashboard.py`.
+
+## Workspace administration
+
+The full suite uses the local Compose plugin to render isolated projects from synthetic settings. It starts no team deployments. The migration check rolls an isolated PostgreSQL database back to v0.3.0 and verifies that a measured zero survives the upgrade, downgrade and second upgrade. Browser checks require a current production frontend build. The automation tests substitute delivery transports. Never provide production email or Slack credentials for testing.

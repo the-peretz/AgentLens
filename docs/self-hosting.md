@@ -2,6 +2,8 @@
 
 The team stack uses a dedicated PostgreSQL volume, a FastAPI service serving the React frontend, and [OAuth2 Proxy](https://oauth2-proxy.github.io/oauth2-proxy/configuration/overview/) for browser sign-in. The local demo is a separate Compose project. Keep the default project names and keep their volumes separate. Never run the demo against a team database.
 
+For a guided installation or multiple organizations and teams on one host, follow the [workspace wizard](workspaces.md). The single-team instructions below also work for existing deployments.
+
 ## Sign-in and deployment
 
 1. Choose an HTTPS origin, for example `https://dashboard.example.org`. Route it through your TLS reverse proxy to `127.0.0.1:4180` on the Docker host. Preserve the original Host, path and query string. Remove client-provided identity headers including `X-Forwarded-Email` and `X-Auth-Request-Email`. Keep FastAPI port 8000 private to the shared API and login network namespace.
@@ -93,7 +95,7 @@ For detailed historical views, AgentLens queries existing Coralogix data. It doe
 ./scripts/team exec -T api python -m app.rollup --backfill 3 --retry-failed
 ```
 
-Use the [sample crontab](../scripts/jobs.crontab) for nightly rollups. Adjust the checkout path and use a UTC scheduler. No jobs are scheduled automatically. Today, recent sessions, span timelines and skill flows query the telemetry service directly. Historical views read PostgreSQL. Configure `JIRA_BASE_URL` and comma-separated `JIRA_PROJECT_KEYS` to link ticket keys.
+Use the [sample crontab](../scripts/jobs.crontab) for nightly rollups. Adjust the checkout path and use a UTC scheduler. Rollup scheduling is separate from the opt-in report scheduler. Today, recent sessions, span timelines and skill flows query the telemetry service directly. Historical views read PostgreSQL. Configure `JIRA_BASE_URL` and comma-separated `JIRA_PROJECT_KEYS` to link ticket keys.
 
 ### Available analytics
 
@@ -121,7 +123,31 @@ For new deployments set the limit under **Connections → Team sign-in** before 
 MONTHLY_CLI_BUDGET_USD=1000
 ```
 
-The default of zero disables budget alerts. Alerts do not stop spending or send external messages.
+The default of zero disables budget alerts. A budget never stops usage. Automatic delivery requires separate opt-in.
+
+## Workspace automation
+
+![Workspace dashboard with simulated data and delivery status](images/workspace.png)
+
+Sign in as a workspace admin. Check the last successful import and the source of missing measurements before choosing a budget. A seven-day diagnostic view helps distinguish an inactive sender from a rejected batch. A configured destination alone cannot confirm that the provider accepts deliveries.
+
+The diagnostic window covers the current UTC date and six preceding dates, shortened by retention. It starts recording authenticated OTLP attempts when you upgrade. Check the proxy logs for failures that happen before the receiver, such as missing authorization or oversized HTTP bodies. The latest receipt can be a replay. Fresh means the receiver stored a new observation within 24 hours. A delayed export can include older events, so compare event dates on **Telemetry Coverage**. Missing fields reflect the selected window and exporter capabilities. An explicit measured zero counts as present.
+
+Choose one source for automation. Use CLI rollups for historical user totals, native logs for API events, or native metrics for delta counters. Sending one request through multiple exporters can produce several observations, so AgentLens keeps the sources separate. Reports cover completed UTC dates. Older CLI rows default to zero when cost is absent, so a date needs a positive amount and a completed rollup to count toward CLI cost coverage. Native measurements preserve explicit zero. A short retention window or delayed rollup can understate monthly spend. Schedule delivery after collection finishes.
+
+Set delivery credentials on the server and restart the API before enabling a channel. For Slack set `SLACK_BOT_TOKEN` and `REPORT_SLACK_CHANNEL` to a bot token and a channel ID accessible to that bot. For email set `REPORT_EMAIL_FROM`, `REPORT_EMAIL_TO`, `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD` and `SMTP_PORT` for implicit TLS (default 465). Use a destination approved to receive aggregate usage and cost information. Review the preview and enable each desired channel. Leave equivalent cron jobs and Helm report jobs disabled to avoid duplicate messages.
+
+### Delivery behavior
+
+The API checks saved preferences every five minutes. Keep it running throughout your selected UTC hour. Daily reports cover yesterday. Weekly reports cover the seven completed dates ending yesterday. Select a weekday and hour in UTC. A missed delivery hour is skipped. Saving during the scheduled hour can trigger delivery on the next check.
+
+Budget checks run independently of the report schedule. Saving a workspace budget for CLI rollups overrides the environment limit on Overview. Choosing a native source leaves the separate CLI panel on its environment setting. The standalone report command continues using the environment setting. On the first UTC date of a new month, the scheduler checks the closing month for final-day spending. Data arriving later can miss this alert.
+
+Use **Pause all delivery** to disable every saved email and Slack toggle even if the preview fails. This discards unsaved changes and leaves the saved budget and schedule in place. Attempts already in progress can finish.
+
+The Workspace page shows up to 20 recent delivery attempts. Enabled automation removes attempts older than 90 days. These records hold the channel, period, kind, status and attempt time. No message body or destination address is saved in the history.
+
+The database records a delivery claim before contacting the provider. Each channel gets one attempt per daily or weekly period and one per monthly alert level. Failed deliveries are visible to admins. A crash during delivery can leave an attempt pending. Check the destination before sending anything manually. The scheduler avoids automatic retries because delivery may have succeeded before an acknowledgment was lost.
 
 ## Dashboard views
 

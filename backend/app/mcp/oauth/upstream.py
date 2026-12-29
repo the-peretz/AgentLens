@@ -78,7 +78,9 @@ class OIDCUpstream:
 
     async def _get_discovery(self) -> dict:
         if self._discovery is None or time.monotonic() - self._discovery_at >= 3600:
-            discovery = await self._get_json(self._issuer.rstrip("/") + "/.well-known/openid-configuration")
+            discovery = await self._get_json(
+                self._issuer.rstrip("/") + "/.well-known/openid-configuration"
+            )
             if discovery.get("issuer") != self._issuer:
                 logger.info("MCP OAuth upstream failure: issuer_mismatch")
                 raise UpstreamUnavailable("issuer_mismatch")
