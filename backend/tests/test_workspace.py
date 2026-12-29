@@ -189,3 +189,54 @@ def test_membership(monkeypatch):
     grant.email = "member@example.org"
     assert asyncio.run(oauth.load_access_token("existing"))
     assert asyncio.run(oauth.load_access_token("machine"))
+
+
+@pytest.mark.parametrize("exchange", ["code", "refresh"])
+def test_removed_member_cannot_exchange_credentials(monkeypatch, exchange):
+    config = Settings(
+        _env_file=None,
+        database_url="test",
+        public_base_url="https://one.example.org",
+        oidc_email_domain="example.org",
+        oidc_issuer_url="https://id.example.org",
+        workspace_org="a",
+        workspace_team="b",
+        workspace_members="member@example.org",
+    )
+    monkeypatch.setattr(provider, "get_settings", lambda: config)
+    session = MagicMock()
+    db = session.return_value.__enter__.return_value
+    db.execute.return_value.rowcount = 1
+    oidc = AsyncMock()
+    oidc.refresh.return_value = SimpleNamespace(id_token=None, refresh_token=None)
+    oauth = provider.DashboardOAuthProvider(
+        public_base_url=config.public_base_url,
+        upstream=oidc,
+        fernet=MagicMock(),
+        static=StaticTokenVerifier("machine"),
+        session_factory=session,
+    )
+    monkeypatch.setattr(oauth, "_prune", lambda db: None)
+    client = SimpleNamespace(client_id="app")
+    now = datetime.now(UTC).replace(tzinfo=None)
+    saved = SimpleNamespace(
+        id="grant",
+        client_id="app",
+        email="removed@example.org",
+        revoked_at=None,
+        upstream_refresh_enc="encrypted",
+        created_at=now,
+        expires_at=now + timedelta(hours=1),
+    )
+    if exchange == "code":
+        db.get.side_effect = [saved, None]
+        request = oauth.exchange_authorization_code(client, SimpleNamespace(code="pending"))
+    else:
+        row = SimpleNamespace(kind="refresh", grant_id=saved.id, expires_at=saved.expires_at)
+        db.get.side_effect = [row, saved, saved, None]
+        request = oauth.exchange_refresh_token(client, SimpleNamespace(token="existing"), ["mcp"])
+    with pytest.raises(provider.TokenError) as exc:
+        asyncio.run(request)
+    assert exc.value.error == "invalid_grant"
+    db.add_all.assert_not_called()
+    oidc.refresh.assert_not_awaited()

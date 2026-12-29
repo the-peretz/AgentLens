@@ -334,7 +334,12 @@ class DashboardOAuthProvider:
             self._prune(db)
             code_hash = _hash(authorization_code.code)
             row = db.get(OAuthAuthCode, code_hash)
-            if row is None or row.client_id != client.client_id or row.expires_at <= self._now():
+            if (
+                row is None
+                or row.client_id != client.client_id
+                or row.expires_at <= self._now()
+                or not get_settings().allows_email(row.email)
+            ):
                 failure = True
             else:
                 consumed = cast(
@@ -419,6 +424,7 @@ class DashboardOAuthProvider:
                 and grant is not None
                 and grant.client_id == client.client_id
                 and grant.revoked_at is None
+                and get_settings().allows_email(grant.email)
                 and grant.created_at > self._now() - timedelta(seconds=GRANT_TTL)
                 and row.expires_at > self._now()
             )
