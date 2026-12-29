@@ -23,3 +23,5 @@ agentlens-report*.json
 # Local HyperFrames working files
 /videos/agentlens-demo/
 /frontend/dist-tour/
+
+/.workspaces/

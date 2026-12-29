@@ -51,6 +51,9 @@ class Settings(BaseSettings):
     multi_seat_low_share_pct: float = 5.0
     multi_seat_digest_enabled: bool = False
     rollup_backfill_delay_seconds: float = 2.0
+    workspace_org: str = ""
+    workspace_team: str = ""
+    workspace_members: str = ""
     admin_emails: str = ""
     security_emails: str = ""
     security_internal_domains: str = ""
@@ -61,8 +64,23 @@ class Settings(BaseSettings):
     jira_project_keys: str = ""
     dev_viewer_email: str = ""
 
+    def allows_email(self, email: str) -> bool:
+        email = email.strip().lower()
+        domain = self.oidc_email_domain.strip().lower()
+        if not domain or email.count("@") != 1 or not email.endswith("@" + domain):
+            return False
+        if self.workspace_org or self.workspace_team or self.workspace_members:
+            return email in {m.strip().lower() for m in self.workspace_members.split(",")}
+        return True
+
     @model_validator(mode="after")
     def configure(self):
+        if self.workspace_org or self.workspace_team:
+            if not self.workspace_org.strip() or not self.workspace_team.strip():
+                raise ValueError("Supply both workspace identifiers")
+            members = self.workspace_members.split(",")
+            if any(not self.allows_email(m) or not m.strip().partition("@")[0] for m in members):
+                raise ValueError("Supply workspace members in the configured email domain")
         if self.database_password_file:
             password = Path(self.database_password_file).read_text().strip()
             if not password or not password.isalnum():

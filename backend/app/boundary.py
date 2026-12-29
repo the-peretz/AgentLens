@@ -28,8 +28,7 @@ class IdentityBoundary:
             emails = headers.getlist("x-forwarded-email")
             if peer and peer[0] == "127.0.0.1" and len(emails) == 1:
                 email = emails[0].strip().lower()
-                domain = self.settings.oidc_email_domain.strip().lower()
-                if domain and email.count("@") == 1 and email.endswith("@" + domain):
+                if self.settings.allows_email(email):
                     identity = email
             # Export routes additionally authenticate the MCP static token.
             bearer_export = path.startswith("/api/export/") and headers.get(

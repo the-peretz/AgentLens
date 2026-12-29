@@ -20,6 +20,9 @@ services:
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:?Set the OAuth client ID}
       OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:?Set the OAuth secret}
       MONTHLY_CLI_BUDGET_USD: ${MONTHLY_CLI_BUDGET_USD:-0}
+      WORKSPACE_ORG: ${WORKSPACE_ORG:-}
+      WORKSPACE_TEAM: ${WORKSPACE_TEAM:-}
+      WORKSPACE_MEMBERS: ${WORKSPACE_MEMBERS:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       SECURITY_EMAILS: ${SECURITY_EMAILS:-}
       SECURITY_INTERNAL_DOMAINS: ${SECURITY_INTERNAL_DOMAINS:-}
@@ -62,7 +65,7 @@ services:
       MAX_BODY_BYTES: ${MAX_BODY_BYTES:-5242880}
       SMALL_BODY_LIMIT_BYTES: ${SMALL_BODY_LIMIT_BYTES:-65536}
     ports:
-      - "127.0.0.1:4180:4180"
+      - "127.0.0.1:${AGENTLENS_PORT:-4180}:4180"
     healthcheck:
       test: ["CMD","python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health',timeout=3)"]
       interval: 5s

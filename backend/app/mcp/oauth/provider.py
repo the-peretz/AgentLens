@@ -30,6 +30,7 @@ from sqlalchemy.engine import CursorResult
 from sqlalchemy.orm import Session
 
 from app.auth import StaticTokenVerifier
+from app.config import get_settings
 from app.mcp.oauth.upstream import OIDCUpstream, UpstreamRejected, UpstreamUnavailable
 from app.models import OAuthAuthCode, OAuthClient, OAuthGrant, OAuthPendingLogin
 from app.models import OAuthToken as StoredToken
@@ -522,6 +523,7 @@ class DashboardOAuthProvider:
             if (
                 grant is None
                 or grant.revoked_at is not None
+                or not get_settings().allows_email(grant.email)
                 or grant.created_at <= self._now() - timedelta(seconds=GRANT_TTL)
             ):
                 return None

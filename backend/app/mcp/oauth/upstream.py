@@ -218,6 +218,6 @@ class OIDCUpstream:
         email = email.strip().lower()
         if payload.get("email_verified") is not True:
             raise ValueError("OIDC requires a verified email")
-        if email.rpartition("@")[2] != get_settings().oidc_email_domain.strip().lower():
+        if not get_settings().allows_email(email):
             raise ValueError("Email domain not allowed")
         return email
