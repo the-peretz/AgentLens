@@ -330,6 +330,7 @@ function UsersTable({ isAdmin }: { isAdmin: boolean }) {
             from: range.from,
             to: range.to,
             sort: usersSort,
+            group: group ?? undefined,
           })
         }
         rowKey={(user) => user.user_email}

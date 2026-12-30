@@ -115,7 +115,7 @@ export function SkillFlow({ data, search }: SkillFlowProps) {
 
       {data.truncated && (
         <p className="text-[11.5px] text-warning">
-          Showing partial data — the upstream query hit its row limit.
+          Showing partial data — counts cover only some of this skill&rsquo;s turns.
         </p>
       )}
 

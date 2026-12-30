@@ -23,9 +23,11 @@ def _latest_names(db: Session, emails: list[str]) -> dict[str, tuple[str, dt.dat
     rows = db.execute(
         select(SessionSummary.user_email, SessionSummary.user_name, SessionSummary.started_at)
         .where(SessionSummary.user_email.in_(emails))
-        .order_by(SessionSummary.started_at.asc().nullsfirst())
+        # DISTINCT ON keeps the first row per person: the latest dated session.
+        .distinct(SessionSummary.user_email)
+        .order_by(SessionSummary.user_email, SessionSummary.started_at.desc().nullslast())
     ).all()
-    for email, name, started in rows:  # later rows overwrite → latest wins
+    for email, name, started in rows:
         out[email] = (name or "", started)
     return out
 

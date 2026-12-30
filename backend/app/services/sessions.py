@@ -1,5 +1,6 @@
 import datetime as dt
 import logging
+from collections.abc import Iterator
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -104,6 +105,58 @@ def _row_to_json(row: dict) -> dict:
     }
 
 
+def _conditions(
+    since: dt.date,
+    until: dt.date,
+    user: str | None,
+    repo: str | None,
+    emails: set[str] | None,
+) -> list:
+    conditions = [
+        SessionSummary.started_at >= dt.datetime(since.year, since.month, since.day),
+        SessionSummary.started_at
+        < dt.datetime(until.year, until.month, until.day) + dt.timedelta(days=1),
+    ]
+    if user:
+        conditions.append(SessionSummary.user_email == user.lower())
+    if repo:
+        conditions.append(SessionSummary.repo == repo)
+    if emails is not None:
+        conditions.append(SessionSummary.user_email.in_(emails))
+    return conditions
+
+
+_JSON_COLUMNS = (
+    "session_id", "user_email", "user_name", "repo", "branch", "model", "terminal_type",
+    "started_at", "ended_at", "cost_usd", "input_tokens", "output_tokens", "prompts",
+    "tool_calls", "api_errors",
+)  # fmt: skip
+
+
+def iter_sessions(
+    db: Session,
+    since: dt.date,
+    until: dt.date,
+    user: str | None = None,
+    repo: str | None = None,
+    emails: set[str] | None = None,
+) -> Iterator[dict]:
+    """Every session `list_sessions` would list, one at a time.
+
+    Reads through a server-side cursor, so memory does not grow with the range.
+    The caller keeps `db` open until the iterator is exhausted or closed.
+    """
+    stmt = (
+        select(*(getattr(SessionSummary, name) for name in _JSON_COLUMNS))
+        .where(*_conditions(since, until, user, repo, emails))
+        .order_by(SessionSummary.started_at.desc())
+        .execution_options(yield_per=1000)
+    )
+    with db.execute(stmt) as result:
+        for row in result:
+            yield _to_json(row)
+
+
 def list_sessions(
     db: Session,
     since: dt.date,
@@ -122,18 +175,7 @@ def list_sessions(
     `is not None`, never truthiness -- `if emails:` collapses the two and
     returns the company-wide view under a group label.
     """
-    conditions = [
-        SessionSummary.started_at >= dt.datetime(since.year, since.month, since.day),
-        SessionSummary.started_at
-        < dt.datetime(until.year, until.month, until.day) + dt.timedelta(days=1),
-    ]
-    if user:
-        conditions.append(SessionSummary.user_email == user.lower())
-    if repo:
-        conditions.append(SessionSummary.repo == repo)
-    if emails is not None:
-        conditions.append(SessionSummary.user_email.in_(emails))
-
+    conditions = _conditions(since, until, user, repo, emails)
     stmt = select(SessionSummary).where(*conditions).order_by(SessionSummary.started_at.desc())
     if limit is not None:
         stmt = stmt.limit(limit)
@@ -155,6 +197,58 @@ def list_sessions(
     }
 
 
+def _split_activity(rows: list[dict]) -> dict[str, list[dict]]:
+    """Recast one (session, operation, model) result into the rollup's inputs."""
+    ends: list[dict] = []
+    models: list[dict] = []
+    totals: dict[str, dict[str, dict]] = {
+        "api.request": {}, "tool.result": {}, "user.prompt": {}, "api.error": {},
+    }  # fmt: skip
+    counters = {"tool.result": "tool_calls", "user.prompt": "prompts", "api.error": "api_errors"}
+    for row in rows:
+        sid, op = row.get("session_id"), row.get("op")
+        if not sid:
+            continue
+        if op == "session.stop":
+            ends.append({"session_id": sid, "ended_at": row.get("last_ts")})
+        if op not in totals:
+            continue
+        total = totals[op].setdefault(sid, {"session_id": sid})
+        if op == "api.request":
+            events = row.get("events")
+            models.append({"session_id": sid, "model": row.get("model"), "requests": events})
+            for key in ("cost_usd", "input_tokens", "output_tokens"):
+                total[key] = total.get(key, 0.0) + float(row.get(key) or 0)
+        else:
+            key = counters[op]
+            total[key] = total.get(key, 0) + int(float(row.get("events") or 0))
+    return {
+        "end_rows": ends,
+        "api_rows": list(totals["api.request"].values()),
+        "tool_rows": list(totals["tool.result"].values()),
+        "prompt_rows": list(totals["user.prompt"].values()),
+        "error_rows": list(totals["api.error"].values()),
+        "model_rows": models,
+    }
+
+
+def _merge_restarts(rows: list[dict]) -> list[dict]:
+    """One row per session: resuming or compacting emits another session.start.
+
+    As in the nightly rollup, the earliest start wins and a later non-empty
+    detail replaces an earlier one.
+    """
+    merged: dict[str, dict] = {}
+    for row in sorted(rows, key=lambda r: (r["started_at"] is None, r["started_at"] or 0)):
+        kept = merged.get(row["session_id"])
+        if kept is None:
+            merged[row["session_id"]] = row
+            continue
+        for field in ("user_email", "user_name", "repo", "branch", "model", "terminal_type"):
+            kept[field] = row[field] or kept[field]
+    return list(merged.values())
+
+
 def recent_sessions(
     client: DataPrimeClient, live_cache: TTLCache, ttl: int, now: dt.datetime, limit: int = 100
 ) -> dict:
@@ -171,15 +265,9 @@ def recent_sessions(
         def run(query: str) -> list[dict]:
             return client.query(query, start, now, tier="TIER_ARCHIVE")
 
-        rows = build_session_summaries(
-            meta_rows=run(q.q_session_meta()),
-            end_rows=run(q.q_session_end()),
-            api_rows=run(q.q_session_api()),
-            tool_rows=run(q.q_session_tools()),
-            prompt_rows=run(q.q_session_prompts()),
-            error_rows=run(q.q_session_errors()),
-            model_rows=run(q.q_session_models()),
-        )
+        meta_rows = run(q.q_session_meta())
+        activity = _split_activity(run(q.q_session_activity()))
+        rows = _merge_restarts(build_session_summaries(meta_rows=meta_rows, **activity))
         out = [_row_to_json(r) for r in rows]
         out.sort(key=lambda r: (r["started_at"] or ""), reverse=True)
         return {

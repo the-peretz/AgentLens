@@ -10,7 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.models import ClaudePullRequest, SessionSummary
 from app.services.pull_requests import (
+    SESSION_FIELDS,
     SESSION_WINDOW,
+    SessionRow,
     aggregate_models,
     behind_many,
     iso,
@@ -38,7 +40,7 @@ def _pr_keys(pr: ClaudePullRequest, allow: frozenset[str] | None) -> set[str]:
 
 def _ticket_title(
     prs: Sequence[ClaudePullRequest],
-    sessions: Sequence[SessionSummary],
+    sessions: Sequence[SessionRow],
     allow: frozenset[str] | None,
 ) -> str:
     """First PR's title with its keys stripped, else the first session's branch.
@@ -51,7 +53,7 @@ def _ticket_title(
 
 
 def _people_repos(
-    sessions: Sequence[SessionSummary], prs: Sequence[ClaudePullRequest]
+    sessions: Sequence[SessionRow], prs: Sequence[ClaudePullRequest]
 ) -> tuple[list[str], list[str]]:
     """Sorted lower-cased people and repos (first-seen spelling), over sessions and PRs."""
     repos: dict[str, str] = {}
@@ -87,12 +89,15 @@ def ticket_detail(db: Session, key: str) -> dict | None:
     prs = [pr for pr in pr_candidates if key in _pr_keys(pr, allow)]
     prs.sort(key=lambda p: (p.created_at, p.pr_url))
 
-    branch_candidates = db.execute(
-        select(SessionSummary).where(func.lower(SessionSummary.branch).like(needle))
-    ).scalars()
+    branch_candidates = [
+        SessionRow(*row)
+        for row in db.execute(
+            select(*SESSION_FIELDS).where(func.lower(SessionSummary.branch).like(needle))
+        )
+    ]
 
     behind = behind_many(db, prs)
-    distinct: dict[str, SessionSummary] = {}
+    distinct: dict[str, SessionRow] = {}
     for sessions in behind.values():
         for s in sessions:
             distinct.setdefault(s.session_id, s)
@@ -238,21 +243,25 @@ def list_tickets(
         for s in behind[pr.pr_url]:
             keys_by_session[s.session_id] |= keys
 
-    counted_sessions = [
-        s
-        for s in db.execute(
-            select(SessionSummary).where(
-                SessionSummary.started_at >= lo, SessionSummary.started_at < hi
-            )
-        ).scalars()
-        if passes(s.user_email, s.repo)
-    ]
-    sessions_by_key: dict[str, list[SessionSummary]] = defaultdict(list)
-    keyed_sessions: dict[str, SessionSummary] = {}
-    for s in sorted(counted_sessions, key=started_key):
-        keys = extract_keys(s.branch, kind="branch", allow=allow) | keys_by_session[s.session_id]
+    # Every session in the range is counted, but only those with a ticket are kept.
+    in_range = 0
+    keyed: list[tuple[SessionRow, set[str]]] = []
+    stmt = select(*SESSION_FIELDS).where(
+        SessionSummary.started_at >= lo, SessionSummary.started_at < hi
+    )
+    for row in db.execute(stmt.execution_options(yield_per=1000)):
+        if not passes(row.user_email, row.repo):
+            continue
+        in_range += 1
+        keys = extract_keys(row.branch, kind="branch", allow=allow)
+        keys |= keys_by_session.get(row.session_id, set())
         if keys:
-            keyed_sessions[s.session_id] = s
+            keyed.append((SessionRow(*row), keys))
+
+    sessions_by_key: dict[str, list[SessionRow]] = defaultdict(list)
+    keyed_sessions: dict[str, SessionRow] = {}
+    for s, keys in sorted(keyed, key=lambda pair: started_key(pair[0])):
+        keyed_sessions[s.session_id] = s
         for k in keys:
             sessions_by_key[k].append(s)
 
@@ -315,7 +324,7 @@ def list_tickets(
             "median_cost_usd": (
                 float(statistics.median(r["cost_usd"] for r in rows)) if rows else 0.0
             ),
-            "sessions_in_range": len(counted_sessions),
-            "sessions_without_ticket": len(counted_sessions) - len(keyed_sessions),
+            "sessions_in_range": in_range,
+            "sessions_without_ticket": in_range - len(keyed_sessions),
         },
     }

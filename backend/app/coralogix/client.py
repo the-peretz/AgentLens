@@ -2,7 +2,11 @@ import datetime as dt
 import json
 import logging
 import random
+import threading
 import time
+from collections import deque
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 import httpx
 
@@ -18,6 +22,12 @@ MAX_BACKOFF_SECONDS = 20.0
 RETRY_AFTER_MAX_SECONDS = 120.0
 
 MIN_QUERY_INTERVAL_SECONDS = 2.0
+
+# Interactive callers skip the fixed pause and are held to a rolling minute instead,
+# below the provider's 30 direct queries. A query gives up rather than wait longer in
+# total, for a free slot and between retries.
+LIVE_QUERIES_PER_MINUTE = 28
+MAX_SLOT_WAIT_SECONDS = 20.0
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
@@ -107,6 +117,13 @@ def _backoff_seconds(attempt: int, retry_after: float | None) -> float:
     return random.uniform(0, computed)  # noqa: S311 -- jitter, not security-sensitive
 
 
+class Reservation:
+    """Requests already given room in the rolling minute but not yet sent."""
+
+    def __init__(self, left: int) -> None:
+        self.left = left
+
+
 class DataPrimeClient:
     def __init__(
         self,
@@ -115,6 +132,8 @@ class DataPrimeClient:
         fail_on_limit_warnings: bool = False,
         timeout: float = 60.0,
         transport: httpx.BaseTransport | None = None,
+        min_interval: float = MIN_QUERY_INTERVAL_SECONDS,
+        per_minute: int | None = None,
     ) -> None:
         """`fail_on_limit_warnings` is for callers that store what they read.
 
@@ -124,6 +143,11 @@ class DataPrimeClient:
         self._configured = bool(api_key.strip())
         self._url = url
         self._last_request_at: float | None = None
+        self._min_interval = min_interval
+        self._per_minute = per_minute
+        self._sent: deque[float] = deque()
+        self._reserved = 0
+        self._slot_lock = threading.Lock()
         self._http = httpx.Client(
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=timeout,
@@ -138,14 +162,78 @@ class DataPrimeClient:
         interval costs nothing extra -- pacing must not become a per-query
         tax that adds minutes to the nightly run.
         """
-        if self._last_request_at is None:
-            return
-        elapsed = time.monotonic() - self._last_request_at
-        remaining = MIN_QUERY_INTERVAL_SECONDS - elapsed
-        if remaining > 0:
-            _sleep(remaining)
+        with self._slot_lock:
+            now = time.monotonic()
+            at = now
+            if self._last_request_at is not None:
+                at = max(now, self._last_request_at + self._min_interval)
+            # Claimed under the lock, so threads sharing a client queue up behind each other.
+            self._last_request_at = at
+        if at > now:
+            _sleep(at - now)
 
-    def _post_with_retry(self, body: dict) -> httpx.Response:
+    def _take_slot(
+        self, count: int, budget: float, reservation: Reservation | None = None
+    ) -> float:
+        """Count one request against the rolling minute, or set `count` aside in
+        `reservation`. Waits at most `budget` seconds for room and returns the wait.
+        """
+        if self._per_minute is None:
+            return 0.0
+        waited = 0.0
+        while True:
+            with self._slot_lock:
+                now = time.monotonic()
+                while self._sent and now - self._sent[0] >= 60:
+                    self._sent.popleft()
+                excess = len(self._sent) + self._reserved + count - self._per_minute
+                if excess <= 0:
+                    if reservation is None:
+                        self._sent.append(now)
+                    else:
+                        self._reserved += count
+                        reservation.left += count
+                    return waited
+                # Reserved requests have no expiry yet, so waiting cannot free them.
+                wait = (
+                    self._sent[excess - 1] + 60 - now
+                    if excess <= len(self._sent)
+                    else float("inf")
+                )
+            if wait > budget - waited:
+                raise CoralogixError("The telemetry query limit for this minute is used up")
+            _sleep(wait)
+            waited += wait
+
+    def _use_reserved(self, reservation: Reservation | None) -> bool:
+        if reservation is None:
+            return False
+        with self._slot_lock:
+            if reservation.left == 0:
+                return False
+            reservation.left -= 1
+            self._reserved -= 1
+            self._sent.append(time.monotonic())
+            return True
+
+    @contextmanager
+    def reserve(self, queries: int) -> Iterator[Reservation]:
+        """Make room for `queries` requests before any is sent, or raise.
+
+        Pass the reservation to `query`. Whatever is not used is given back.
+        """
+        reservation = Reservation(0)
+        self._take_slot(queries, MAX_SLOT_WAIT_SECONDS, reservation)
+        try:
+            yield reservation
+        finally:
+            with self._slot_lock:
+                self._reserved -= reservation.left
+                reservation.left = 0
+
+    def _post_with_retry(
+        self, body: dict, reservation: Reservation | None = None
+    ) -> httpx.Response:
         """POST the query body, retrying transient failures with backoff.
 
         Retries HTTP 429 and 5xx (RETRYABLE_STATUS_CODES) -- both indicate a
@@ -155,12 +243,19 @@ class DataPrimeClient:
         with no retry: retrying a request the server has already rejected as
         invalid only burns quota and delays surfacing the real error to the
         caller.
+
+        An interactive client (`per_minute`) also gives up as soon as the next wait
+        would take the query past MAX_SLOT_WAIT_SECONDS in total.
         """
         self._pace()
+        budget = float("inf") if self._per_minute is None else MAX_SLOT_WAIT_SECONDS
         last_resp: httpx.Response | None = None
         for attempt in range(1, MAX_ATTEMPTS + 1):
+            if not self._use_reserved(reservation):
+                budget -= self._take_slot(1, budget)
             try:
-                self._last_request_at = time.monotonic()
+                with self._slot_lock:
+                    self._last_request_at = max(self._last_request_at, time.monotonic())
                 resp = self._http.post(self._url, json=body)
             except httpx.HTTPError as exc:
                 raise CoralogixError(f"DataPrime request failed: {exc}") from exc
@@ -175,6 +270,9 @@ class DataPrimeClient:
                 break
             retry_after = _parse_retry_after(resp.headers.get("Retry-After"))
             delay = _backoff_seconds(attempt, retry_after)
+            if delay > budget:
+                break
+            budget -= delay
             log.warning(
                 "DataPrime HTTP %d (attempt %d/%d), Retry-After=%s, sleeping %.1fs",
                 resp.status_code, attempt, MAX_ATTEMPTS,
@@ -183,7 +281,7 @@ class DataPrimeClient:
             _sleep(delay)
         assert last_resp is not None  # noqa: S101 -- loop always sets it before breaking
         raise CoralogixError(
-            f"DataPrime query failed after {MAX_ATTEMPTS} attempts: "
+            f"DataPrime query failed after {attempt} attempts: "
             f"HTTP {last_resp.status_code}: {last_resp.text[:500]}"
         )
 
@@ -194,6 +292,7 @@ class DataPrimeClient:
         end: dt.datetime,
         tier: str = "TIER_ARCHIVE",
         limit: int = DEFAULT_ROW_LIMIT,
+        reservation: Reservation | None = None,
     ) -> list[dict]:
         if not self._configured:
             raise CoralogixError("No telemetry source configured")
@@ -207,7 +306,7 @@ class DataPrimeClient:
                 "endDate": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
             },
         }
-        resp = self._post_with_retry(body)
+        resp = self._post_with_retry(body, reservation)
         rows: list[dict] = []
         limits = [
             name

@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from app.cache import TTLCache, cache
 from app.config import get_settings
-from app.coralogix.client import DataPrimeClient
+from app.coralogix.client import LIVE_QUERIES_PER_MINUTE, DataPrimeClient
 from app.db import get_db as get_db  # re-export for dependency override in tests
 from app.services import groups as groups_svc
 
@@ -16,7 +16,12 @@ def get_client() -> DataPrimeClient:
     global _client
     if _client is None:
         s = get_settings()
-        _client = DataPrimeClient(api_key=s.coralogix_api_key, url=s.coralogix_query_url)
+        _client = DataPrimeClient(
+            api_key=s.coralogix_api_key,
+            url=s.coralogix_query_url,
+            min_interval=0,
+            per_minute=LIVE_QUERIES_PER_MINUTE,
+        )
     return _client
 
 

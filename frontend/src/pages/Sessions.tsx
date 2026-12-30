@@ -310,6 +310,7 @@ export function Sessions() {
                   to: range.to,
                   user: settledFilters.user || undefined,
                   repo: settledFilters.repo || undefined,
+                  group: group ?? undefined,
                 })
             : undefined
         }

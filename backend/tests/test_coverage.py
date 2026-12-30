@@ -38,6 +38,7 @@ def export(client, signal, *records):
     )
     assert response.status_code == 200
     assert response.json() == {}
+    cache.clear()  # totals are otherwise cached for a minute
 
 
 def coverage(client, role="member", start=DAY, end=dt.date.today()):
