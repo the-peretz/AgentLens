@@ -2,6 +2,7 @@
 
 import datetime as dt
 from decimal import Decimal
+from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
@@ -72,12 +73,19 @@ def test_cost_totals_include_unattributed_usage(db):
     assert group["cost_trend"] == [{"date": day.isoformat(), "cost_usd": 20.0}]
 
 
-def test_overview_month_totals(db):
+def test_overview_month_totals(db, monkeypatch):
+    from app.services import overview
     from app.services.overview import overview_stats
 
-    today = dt.date.today()
+    class Today(dt.date):
+        @classmethod
+        def today(cls):
+            return dt.date(2031, 5, 15)
+
+    monkeypatch.setattr(overview, "dt", SimpleNamespace(date=Today, timedelta=dt.timedelta))
+    today = Today.today()
     month = today.replace(day=1)
-    previous = month - DAY
+    previous = dt.date(2031, 4, 1)  # first day: inside any same-length comparison window
     db.add_all(
         [user_cost(month, 20), model_cost(month, 520), user_cost(previous, 1),
          model_cost(previous, 4)]
