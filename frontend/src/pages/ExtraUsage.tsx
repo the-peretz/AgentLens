@@ -454,6 +454,16 @@ export function ExtraUsage() {
         </div>
       </section>
 
+      {import.meta.env.MODE !== "tour" && (
+        <p className="text-[11.5px] text-faint">
+          A calendar month is listed only when a report covers exactly that
+          month. Reports from this page or the sync extension cover 30, 60 or 90
+          days, so they can add only April, June, September and November: a
+          30-day report uploaded on the month&apos;s last day (UTC). Other
+          months are missing, even if you sync every day.
+        </p>
+      )}
+
       {monthList.length > 0 && (
         <MonthlyTrend
           months={monthList}

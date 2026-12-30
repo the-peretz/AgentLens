@@ -7,6 +7,7 @@ import os
 import re
 import secrets
 import subprocess
+import sys
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -16,6 +17,10 @@ ACTIONS = {
     "down": ["down"],
     "ps": ["ps"],
     "config": ["config", "--quiet"],
+}
+PASSTHROUGH = {
+    "exec": "Run a command in the API container",
+    "logs": "Show container logs (accepts docker compose logs arguments)",
 }
 DOMAIN = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+"
 
@@ -37,7 +42,7 @@ def https(value, origin=False):
     try:
         url = urlsplit(value)
         valid = (
-            value.startswith("https://")
+            (value.lower() if origin else value).startswith("https://")
             and re.fullmatch(DOMAIN, url.hostname or "")
             and url.username is None
             and (url.port is None or url.port > 0)
@@ -49,6 +54,13 @@ def https(value, origin=False):
         valid = False
     require(valid, "Invalid HTTPS origin or issuer URL.")
     return url.hostname
+
+
+def normalize_origin(value):
+    """Spell an origin as browsers send it: lowercase host, no default port."""
+    host = https(value, origin=True)
+    port = urlsplit(value).port
+    return f"https://{host}" + ("" if port in (None, 443) else f":{port}")
 
 
 def prompt(org, team):
@@ -188,6 +200,8 @@ def manage(args):
     if args.action == "init":
         require(not path.exists(), "Workspace already exists.")
         values = prompt(org, team)
+        entered = values["PUBLIC_BASE_URL"]
+        values["PUBLIC_BASE_URL"] = normalize_origin(entered)
         validate(org, team, values, used)
         settings = {**defaults, **values}
         content = "".join(f"{key}={literal(settings[key])}\n" for key in keys)
@@ -200,6 +214,11 @@ def manage(args):
         with os.fdopen(fd, "w") as output:
             output.write(content)
         print(f"Created {path.relative_to(ROOT)}")
+        if values["PUBLIC_BASE_URL"] != entered:
+            print(
+                f"Public address saved as {values['PUBLIC_BASE_URL']}. "
+                f"Register {values['PUBLIC_BASE_URL']}/oauth2/callback with your provider."
+            )
         return
 
     require(path.is_file(), "Unknown workspace.")
@@ -216,6 +235,15 @@ def manage(args):
         )
         if k in os.environ
     }
+    if args.action == "exec":
+        words = args.extra[1:] if args.extra[:1] == ["--"] else args.extra
+        require(words, "Give the command to run in the API container.")
+        # No TTY, so that cron and pipes work.
+        operation = ["exec", "-T", "api", *words]
+    elif args.action == "logs":
+        operation = ["logs", *args.extra]
+    else:
+        operation = ACTIONS[args.action]
     command = [
         "docker",
         "compose",
@@ -225,9 +253,20 @@ def manage(args):
         str(path),
         "-f",
         str(ROOT / "compose.team.yml"),
-        *ACTIONS[args.action],
+        *operation,
     ]
-    subprocess.run(command, env=env, check=True, timeout=600, stderr=subprocess.DEVNULL)
+    if args.action in PASSTHROUGH:
+        # Jobs and followed logs may run for hours. Report their own exit status.
+        code = subprocess.run(command, env=env).returncode
+        return code if code >= 0 else 128 - code
+    # A first build can be slow. Configuration errors may quote credentials.
+    subprocess.run(
+        command,
+        env=env,
+        check=True,
+        timeout=None if args.action == "up" else 600,
+        stderr=subprocess.DEVNULL if args.action == "config" else None,
+    )
     if args.action == "config":
         print("Compose configuration valid.")
 
@@ -240,15 +279,30 @@ def main(argv=None):
         command = actions.add_parser(action)
         command.add_argument("org")
         command.add_argument("team")
+    for action, description in PASSTHROUGH.items():
+        command = actions.add_parser(action, help=description)
+        command.add_argument("org")
+        command.add_argument("team")
+        command.add_argument("extra", nargs=argparse.REMAINDER, metavar="arguments")
     args = cli.parse_args(argv)
     try:
-        manage(args)
+        code = manage(args)
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except subprocess.TimeoutExpired:
+        cli.error("Docker Compose did not finish within ten minutes.")
+    except subprocess.CalledProcessError:
+        if args.action == "config":
+            cli.error("Compose rejected this workspace's settings.")
+        cli.error("Docker Compose failed. Its output above gives the reason.")
     except ValueError as exc:
         cli.error(str(exc))
     except (KeyError, OSError, EOFError, subprocess.SubprocessError):
         cli.error(
             "Check workspace settings, file permissions and Docker Compose availability."
         )
+    if code:
+        sys.exit(code)
 
 
 if __name__ == "__main__":

@@ -6,11 +6,37 @@ For a guided installation or multiple organizations and teams on one host, follo
 
 ## Sign-in and deployment
 
-1. Choose an HTTPS origin, for example `https://dashboard.example.org`. Route it through your TLS reverse proxy to `127.0.0.1:4180` on the Docker host. Preserve the original Host, path and query string. Remove client-provided identity headers including `X-Forwarded-Email` and `X-Auth-Request-Email`. Keep FastAPI port 8000 private to the shared API and login network namespace.
+1. Choose an HTTPS origin, for example `https://dashboard.example.org`. Write it with a lowercase host and without `:443`, as browsers send it. Route it through your TLS reverse proxy to `127.0.0.1:4180` on the Docker host. Preserve the original Host, path and query string. Remove client-provided identity headers including `X-Forwarded-Email` and `X-Auth-Request-Email`. Keep FastAPI port 8000 private to the shared API and login network namespace.
 2. Choose one provider below and create a confidential application for authorized team users. Register `https://dashboard.example.org/oauth2/callback` for browser login. Restrict app assignments at the IdP.
 3. For a new installation, open **Activity → Connections → Team sign-in** on your trusted local demo. Download the generated file, move it to the project root on the host as `team.env`, run `chmod 600 team.env` and remove any extra copies. This file contains plaintext secrets. Alternatively, run `python3 scripts/init-team.py` to create a private team.env and a random cookie secret. Optional flags `--mcp`, `--scim`, `--otlp` and `--ingest` generate separate credentials and enable the requested endpoints. The helper refuses to overwrite an existing file. Enter your provider settings, client credentials, one permitted email domain, and the public HTTPS origin without a trailing slash. Replace every example domain. For manual rotation, generate a new cookie secret with `openssl rand -base64 32 | tr '+/' '-_'`. Keep the file private.
 4. Configure the roles and selected integrations below. Start with `./scripts/team up -d --build`. The API applies migrations before serving requests. Check `./scripts/team ps -a` and `./scripts/team logs api login`. Open your HTTPS origin. Recreate both services together after changing identity settings.
 5. Back up PostgreSQL and the credentials volume before upgrades. Keep a separate backup of the MCP encryption key. Use `./scripts/team down` to stop without removing volumes. The team stack does not seed demo data.
+
+### Start after a reboot
+
+The containers have no restart policy, so they stay down after the host restarts. Add a boot service. For systemd, save this as `/etc/systemd/system/agentlens-team.service` and adjust the checkout path. [Workspace installations](workspaces.md#start-after-a-reboot) use the wizard instead.
+
+```ini
+[Unit]
+Description=AgentLens team stack
+Requires=docker.service
+Wants=network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/AgentLens/scripts/team up -d
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now agentlens-team`. The service runs as root unless you set `User=`. If you run the [prebuilt image](#prebuilt-team-image), put that section's full `docker compose` command in `ExecStart`, with absolute file paths.
+
+The service does not watch running containers. If the API container stops or restarts on its own, the login proxy loses its network and `up` alone does not reconnect it. Run `./scripts/team down` and then `./scripts/team up -d`. Both volumes are preserved.
 
 ### Provider settings
 
@@ -82,6 +108,8 @@ Set `MCP_ENABLED=true` and `MCP_BEARER_TOKEN`. Configure a client for Streamable
 
 For individual OAuth sign-in, keep the static token configured and enable `MCP_OAUTH_ENABLED=true`. Register a second redirect URI ending in `/oauth/callback` on the same IdP client. Set `MCP_OAUTH_ENCRYPTION_KEY` to a fresh URL-safe base64 encoding of 32 random bytes. Use a separate key from the cookie secret. The provider must support RS256 ID tokens, verified email claims, PKCE and offline access. Client registration accepts loopback redirect URIs. Preserve the discovery, register, authorize, token, callback and revoke routes in the reverse proxy. Do not cache responses on these paths.
 
+**Upgrading:** AgentLens now uses `PUBLIC_BASE_URL` in the spelling browsers send: a lowercase host, no `:443` and compressed IPv6. A host with non-ASCII characters is refused, so use its `xn--` form. If your value had capitals or `:443` and MCP OAuth is on, change it to the normalised spelling and check the callback registered at the identity provider.
+
 | Tool group | Names |
 | --- | --- |
 | Activity | `query_usage`, `get_user_activity`, `list_sessions`, `get_findings` |
@@ -93,6 +121,8 @@ For individual OAuth sign-in, keep the static token configured and enable `MCP_O
 [Send native Claude Code or Agent SDK telemetry](native-telemetry.md) to the optional OTLP/HTTP receiver for organization-wide activity. You can run it alongside your existing SIEM. The two sources stay separate. Native observations follow the configured UTC retention window.
 
 For detailed historical views, AgentLens queries existing Coralogix data. It does not install hooks on employee devices. Set `CORALOGIX_QUERY_URL` for your region and supply a read-only `CORALOGIX_API_KEY` restricted to the intended dataset. Configure `CLAUDE_APPLICATION` for spans and `COWORK_APPLICATION` for Desktop logs. The [Claude Code queries](../backend/app/coralogix/queries.py), [Desktop queries](../backend/app/coralogix/cowork_queries.py) and [subagent queries](../backend/app/coralogix/subagent_queries.py) define the required fields. Session, skill, tool, repository and MCP events require matching producer instrumentation. See [available analytics](#available-analytics) for how AgentLens handles missing signals.
+
+For a wizard workspace, [run the commands below through `workspace.py`](workspaces.md#run-jobs-and-read-logs).
 
 ```sh
 ./scripts/team exec -T api python -m app.rollup --backfill 30
@@ -191,7 +221,9 @@ Admins can import CSV files in the dashboard. For automated imports, set `INGEST
 python3 tools/claude-sync-extension/configure.py https://dashboard.example.org
 ```
 
-Load the generated `tools/claude-sync-extension/dist` folder as an unpacked Chrome extension. In an authorized Claude admin session, map organizations in its options and set the upload token. The extension reads Claude admin exports and sends them to the configured origin. It stores the token in local extension storage. The write-only endpoints are POST requests to `/api/ingest/seats`, `/api/ingest/extra-usage` and `/api/ingest/budget`. If using session-based uploads instead, set `EXTENSION_ID` to allow the exact extension origin and sign in to the dashboard as an admin. Browser cookie policies can restrict this flow.
+Load the generated `tools/claude-sync-extension/dist` folder as an unpacked Chrome extension. In an authorized Claude admin session, map organizations in its options and set the upload token. For each organization, pick a suggested dashboard name or type a new one. A new installation has no suggestions yet. Use the same names for later manual imports. The extension reads Claude admin exports and sends them to the configured origin. It stores the token in local extension storage. The write-only endpoints are POST requests to `/api/ingest/seats`, `/api/ingest/extra-usage` and `/api/ingest/budget`. If using session-based uploads instead, set `EXTENSION_ID` to allow the exact extension origin and sign in to the dashboard as an admin. Browser cookie policies can restrict this flow.
+
+**Extra Usage** lists a calendar month only when a report covers exactly that month. Dashboard imports and the extension send 30, 60 or 90-day reports, so they can add only April, June, September and November, from a 30-day report uploaded on the month's last day (UTC). The other months are missing from the month picker, the monthly chart and the MCP `extra_usage_months` tool, even with a daily sync. A month synced on its last day is marked provisional.
 
 ### Scheduled aggregate reports
 

@@ -1,6 +1,7 @@
 """Scheduled personal reports for macOS and Linux. Run once per invocation."""
 
 import argparse
+from collections import Counter
 import getpass
 import http.client
 import json
@@ -69,9 +70,13 @@ def configure(args):
     print("Saved. Scheduled runs will sync to your team." if args.team else "Saved. Local reports only.")
 
 
-def files(paths, name):
+def files(paths, name, skipped):
     for source in paths:
         path = Path(source)
+        # A source that is gone must not stop the others. Links are still refused.
+        if not path.exists() and not any(p.is_symlink() for p in (path, *path.parents)):
+            skipped[source] += 1
+            continue
         validate(path)
         if path.is_file():
             yield path
@@ -99,13 +104,29 @@ def upload(url, token, body):
         conn.close()
 
 
+def report_skipped(skipped):
+    """Scheduled output may be mailed: print a count and keep file names private."""
+    listing = HOME / "skipped.txt"
+    if not skipped:
+        listing.unlink(missing_ok=True)
+        return
+    text = "".join(f"{number}\t{name}\n" for name, number in sorted(skipped.items()))
+    save(listing, text.encode(errors="backslashreplace").decode())
+    print(f"Skipped {skipped.total()} records or files. "
+          "See ~/.config/agentlens/skipped.txt.", file=sys.stderr)
+
+
 def run():
     if CONFIG.is_symlink() or CONFIG.stat().st_mode & 0o077:
         raise PermissionError("Private configuration required")
     config = json.loads(CONFIG.read_text(encoding="utf-8"))
-    inputs = {name: files(config[name], name) for name in PATTERNS}
-    rows = agentlens.collect(argparse.Namespace(days=config["days"], models=False, **inputs),
-                             background=True)
+    skipped = Counter()
+    inputs = {name: files(config[name], name, skipped) for name in PATTERNS}
+    try:
+        rows = agentlens.collect(argparse.Namespace(days=config["days"], models=False, **inputs),
+                                 skipped=skipped)
+    finally:
+        report_skipped(skipped)
     body = json.dumps({"version": 1, "daily": rows}, separators=(",", ":"))
     save(HOME / "report.json", body)
     save(HOME / "report.html", agentlens.render(rows))

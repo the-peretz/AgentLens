@@ -1,6 +1,7 @@
 """Offline personal usage report. Python 3.11+, standard library only."""
 
 import argparse
+import contextlib
 import csv
 import datetime as dt
 import html
@@ -31,59 +32,77 @@ def label(value):
     return value if isinstance(value, str) and re.fullmatch(r"[\w.:/-]{1,100}", value) else "unknown"
 
 
-def json_records(stream):
+@contextlib.contextmanager
+def tolerate(skip):
+    """Bad input stops the import, unless skip is given to count it and continue."""
+    try:
+        yield
+    except (ValueError, TypeError, KeyError, AttributeError, OverflowError, RecursionError):
+        if skip is None:
+            raise
+        skip()
+
+
+def json_records(stream, skip=None):
     for index, line in enumerate(stream, 1):
         if not line.strip():
             continue
-        try:
-            row = json.loads(line)
-        except json.JSONDecodeError:
-            raise ValueError(f"invalid JSON on line {index}") from None
-        if not isinstance(row, dict):
-            raise ValueError(f"expected an object on line {index}")
-        yield row
+        with tolerate(skip):
+            try:
+                row = json.loads(line)
+            except json.JSONDecodeError:
+                raise ValueError(f"invalid JSON on line {index}") from None
+            if not isinstance(row, dict):
+                raise ValueError(f"expected an object on line {index}")
+            yield row
 
 
-def claude(stream):
+def claude(stream, skip=None):
     # Streaming transcripts can repeat a message for multiple content blocks.
     messages = {}
-    for row in json_records(stream):
-        if row.get("type") != "assistant":
-            continue
-        msg = row["message"]
-        usage = msg.get("usage")
-        if not usage:
-            continue
-        key = msg["id"]
-        if not isinstance(key, str) or not key:
-            raise ValueError("missing message identifier")
-        messages[key] = (day(row["timestamp"]), label(msg.get("model")),
-                         count(usage["input_tokens"]), count(usage["output_tokens"]))
+    for row in json_records(stream, skip):
+        with tolerate(skip):
+            if row.get("type") != "assistant":
+                continue
+            msg = row["message"]
+            usage = msg.get("usage")
+            if not usage:
+                continue
+            key = msg["id"]
+            if not isinstance(key, str) or not key:
+                raise ValueError("missing message identifier")
+            messages[key] = (day(row["timestamp"]), label(msg.get("model")),
+                             count(usage["input_tokens"]), count(usage["output_tokens"]))
     yield from messages.values()
 
 
-def codex(stream):
+def codex(stream, skip=None):
     previous = (0, 0)
     model = "unknown"
-    for row in json_records(stream):
-        payload = row.get("payload") or {}
-        if row.get("type") == "turn_context":
-            model = label(payload.get("model"))
-        if row.get("type") != "event_msg" or payload.get("type") != "token_count":
-            continue
-        usage = (payload.get("info") or {}).get("total_token_usage")
-        if not usage:
-            continue
-        current = count(usage["input_tokens"]), count(usage["output_tokens"])
-        if current == previous:
-            continue
-        if any(a < b for a, b in zip(current, previous)):
-            raise ValueError("decreasing Codex counters, use one complete session per file")
-        yield day(row["timestamp"]), model, current[0]-previous[0], current[1]-previous[1]
-        previous = current
+    for row in json_records(stream, skip):
+        # The counters are cumulative and only advance after a readable record, so
+        # the next one includes what an unreadable record would have added. After
+        # a counter drops, records below the earlier total are skipped too, which
+        # can leave out usage that followed a reset.
+        with tolerate(skip):
+            payload = row.get("payload") or {}
+            if row.get("type") == "turn_context":
+                model = label(payload.get("model"))
+            if row.get("type") != "event_msg" or payload.get("type") != "token_count":
+                continue
+            usage = (payload.get("info") or {}).get("total_token_usage")
+            if not usage:
+                continue
+            current = count(usage["input_tokens"]), count(usage["output_tokens"])
+            if current == previous:
+                continue
+            if any(a < b for a, b in zip(current, previous)):
+                raise ValueError("decreasing Codex counters, use one complete session per file")
+            yield day(row["timestamp"]), model, current[0]-previous[0], current[1]-previous[1]
+            previous = current
 
 
-def cursor(stream):
+def cursor(stream, skip=None):
     reader = csv.DictReader(stream)
     fields = reader.fieldnames or []
     input_col = next((key for key in ("Input Tokens", "Input (w/o Cache Write)",
@@ -91,7 +110,9 @@ def cursor(stream):
     if not input_col or not {"Date", "Model", "Output Tokens"}.issubset(fields):
         raise ValueError("unsupported usage export columns")
     for row in reader:
-        yield day(row["Date"]), label(row["Model"]), count(row[input_col]), count(row["Output Tokens"])
+        with tolerate(skip):
+            yield (day(row["Date"]), label(row["Model"]), count(row[input_col]),
+                   count(row["Output Tokens"]))
 
 
 def complete_lines(stream):
@@ -100,16 +121,20 @@ def complete_lines(stream):
         if not line.endswith(("\n", "\r")):
             try:
                 json.loads(line)
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):
                 return
         yield line
 
 
-def collect(args, *, background=False):
+def collect(args, *, skipped=None):
+    """Sum daily totals. Passing a Counter selects background mode, which skips
+    unreadable input and counts it there by file name."""
+    background = skipped is not None
     rows = {}
     seen = set()
     today = dt.datetime.now(dt.UTC).date()
     cutoff = today - dt.timedelta(days=args.days-1)
+    period_start = dt.datetime.combine(cutoff, dt.time(), dt.UTC).timestamp()
     for provider, parser in (("Claude Code", claude), ("Codex", codex), ("Cursor", cursor)):
         for path in getattr(args, parser.__name__):
             if path.is_symlink() or not path.is_file():
@@ -119,16 +144,26 @@ def collect(args, *, background=False):
             if key in seen:
                 continue
             seen.add(key)
+            # A file last written before the period cannot hold records from it.
+            if background and stat.st_mtime < period_start:
+                continue
             found = False
-            with path.open(encoding="utf-8-sig", newline="") as stream:
-                lines = complete_lines(stream) if background and parser != cursor else stream
-                for date, model, incoming, outgoing in parser(lines):
-                    found = True
-                    if date < cutoff or date > today:
-                        continue
-                    group = (date.isoformat(), provider, model if args.models else "hidden")
-                    totals = rows.setdefault(group, Counter())
-                    totals.update(input_tokens=incoming, output_tokens=outgoing, records=1)
+            skip = (lambda name=str(path): skipped.update([name])) if background else None
+            try:
+                with path.open(encoding="utf-8-sig", errors="replace" if background else "strict",
+                               newline="") as stream:
+                    lines = complete_lines(stream) if background and parser != cursor else stream
+                    for date, model, incoming, outgoing in parser(lines, skip):
+                        found = True
+                        if date < cutoff or date > today:
+                            continue
+                        group = (date.isoformat(), provider, model if args.models else "hidden")
+                        totals = rows.setdefault(group, Counter())
+                        totals.update(input_tokens=incoming, output_tokens=outgoing, records=1)
+            except (OSError, ValueError, csv.Error):
+                if not background:
+                    raise
+                skip()
             if not found and not background:
                 raise ValueError(f"No supported usage records in a {provider} input")
     if not rows:

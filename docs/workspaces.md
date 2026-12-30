@@ -31,3 +31,49 @@ python3 scripts/workspace.py down acme engineering
 ```
 
 This stops that project and preserves both volumes. Keep identifiers stable. Reusing a pair on the same Docker host reconnects its existing volumes, even from another checkout.
+
+The wizard stores the public address the way browsers send it, with a lowercase host and without `:443`. Register the callback with that spelling.
+
+## Run jobs and read logs
+
+Use `exec` to run a command in one workspace's API container and `logs` to read its containers' logs. Do not use `scripts/team` for wizard workspaces. It addresses only the single-team installation in `team.env`.
+
+```sh
+python3 scripts/workspace.py exec acme engineering python -m app.rollup --backfill 30
+python3 scripts/workspace.py logs acme engineering --tail 100 api login
+```
+
+`exec` allocates no terminal and returns the command's exit status. It has no time limit. `logs` accepts the arguments of `docker compose logs`, such as `-f`. Treat log output as private.
+
+Wherever the [team guide](self-hosting.md) says `./scripts/team exec -T api`, use `python3 scripts/workspace.py exec ORG TEAM` instead. Workspaces that use Coralogix need a nightly rollup. Without it the historical pages stay empty. Add one line per workspace with `crontab -e`, using a UTC scheduler and your checkout path. The account needs access to Docker and to the settings file.
+
+```cron
+0 3 * * * python3 /opt/AgentLens/scripts/workspace.py exec acme engineering python -m app.rollup --backfill 3
+```
+
+## Start after a reboot
+
+The containers have no restart policy, so they stay down after the host restarts. Add a boot service. For systemd, save this as `/etc/systemd/system/agentlens-workspaces.service`, adjust the paths and add one `ExecStart` line per workspace.
+
+```ini
+[Unit]
+Description=AgentLens workspaces
+Requires=docker.service
+Wants=network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/python3 /opt/AgentLens/scripts/workspace.py up acme engineering
+ExecStart=/usr/bin/python3 /opt/AgentLens/scripts/workspace.py up acme sales
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now agentlens-workspaces`. The service runs as root unless you set `User=`. Use the Docker context that created the workspaces. `up` builds from the checkout, so a reboot also deploys any changes you have pulled.
+
+The service does not watch running containers. If the API container stops or restarts on its own, the login proxy loses its network and `up` alone does not reconnect it. Run `down` and then `up` for that workspace. Both volumes are preserved.
