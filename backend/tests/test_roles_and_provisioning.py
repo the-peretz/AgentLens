@@ -330,3 +330,90 @@ def test_scim_duplicate_group_name_is_a_conflict(client, clean):
         assert result.status_code == 409, result.text
         assert result.json()["scimType"] == "uniqueness"
     assert members_of(client, other) == ["u1"]
+
+
+# --- security history ----------------------------------------------------------
+
+
+def events(client, **params):
+    response = client.get(AUDIT, headers=SECURITY, params=params)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_history_counts_refusals_without_credentials_together(client, clean):
+    path = "/api/export/users?from=2026-01-01&to=2026-01-02"
+    assert client.get(path, headers=MEMBER).status_code == 200
+    for n in range(110):
+        assert client.post("/api/ingest/seats").status_code == 401
+        assert client.delete(f"/scim/v2/Users/unknown-{n}").status_code == 401
+    wrong = {"Authorization": "Bearer wrong"}
+    assert client.get("/api/export/users", headers=wrong).status_code == 401
+    large = client.post("/api/ingest/budget", content=b"x" * 70_000)
+    assert large.status_code == 413
+
+    listed = events(client)["events"]
+    assert ("member@example.org", "export.users", 200) in [
+        (e["actor"], e["action"], e["status"]) for e in listed
+    ]
+    assert {(e["action"], e["status"]) for e in listed} == {
+        ("export.users", 200),
+        ("export.users", 401),
+        ("ingest.budget", 413),
+        ("ingest.seats", 401),
+        ("scim.users.delete", 401),
+    }
+    assert len(listed) <= 7  # one row per kind of refusal, two if the hour turns over
+    counted = [e["actor"] for e in listed if e["action"] == "ingest.seats"]
+    assert sum(int(a.removeprefix("ingest (unverified x").rstrip(")")) for a in counted) == 110
+
+
+def test_history_keeps_signed_in_and_credentialed_requests_individually(client, clean):
+    for _ in range(3):
+        assert client.post("/api/seats/upload", headers=MEMBER).status_code == 403
+        token = {"Authorization": "Bearer ingest-test-value"}
+        assert client.post("/api/ingest/budget", headers=token, json={}).status_code == 422
+        assert client.delete("/scim/v2/Users/unknown", headers=SCIM).status_code == 404
+    listed = events(client)["events"]
+    actors = [e["actor"] for e in listed]
+    assert sorted(actors) == ["ingest"] * 3 + ["member@example.org"] * 3 + ["scim"] * 3
+
+
+def test_history_count_is_exact_under_concurrency(client, clean):
+    from app import audit
+
+    moment = dt.datetime(2030, 1, 1, 10, 30, tzinfo=dt.UTC)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(
+            lambda _: audit.record_unverified("ingest", "ingest.seats", 401, moment), range(40)
+        ))
+    audit.record_unverified("ingest", "ingest.seats", 401, moment + dt.timedelta(hours=1))
+    assert [e["actor"] for e in events(client)["events"]] == [
+        "ingest (unverified x1)",
+        "ingest (unverified x40)",
+    ]
+
+
+def test_history_pages_and_filters_by_action(client, database, clean):
+    start = dt.datetime.now(dt.UTC) - dt.timedelta(hours=1)
+    with Session(database) as db, db.begin():
+        db.add_all(
+            m.SecurityEvent(
+                occurred_at=start + dt.timedelta(seconds=n),
+                actor=str(n),
+                action="collector.pair" if n % 2 else "export.users",
+                status=200,
+            )
+            for n in range(5)
+        )
+    first = events(client, limit=2)
+    assert [e["actor"] for e in first["events"]] == ["4", "3"]
+    assert first["has_more"] is True
+    assert {"collector.pair", "export.users", "scim.users.patch"} <= set(first["actions"])
+    last = events(client, limit=2, offset=4)
+    assert [e["actor"] for e in last["events"]] == ["0"]
+    assert last["has_more"] is False
+    filtered = events(client, action="export.users")
+    assert [e["actor"] for e in filtered["events"]] == ["4", "2", "0"]
+    assert client.get(AUDIT, headers=SECURITY, params={"limit": 501}).status_code == 422
+    assert client.get(AUDIT, headers=MEMBER, params={"offset": 1}).status_code == 403

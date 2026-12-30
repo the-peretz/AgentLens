@@ -1,7 +1,12 @@
 import { useViewer } from "../lib/viewer";
 import { useTelemetry } from "../lib/telemetry";
 import { useCallback } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
 import { ApiError, apiGet } from "./client";
 import type { DateRange } from "../lib/useDateRange";
 import type {
@@ -778,10 +783,15 @@ export interface AuditEvent {
   status: number;
 }
 
-export function useSecurityAudit() {
+export function useSecurityAudit(action: string, offset: number) {
   return useQuery({
-    queryKey: ["security-audit"],
-    queryFn: () => apiGet<{ events: AuditEvent[] }>("/api/security/audit"),
+    queryKey: ["security-audit", action, offset],
+    queryFn: () =>
+      apiGet<{ events: AuditEvent[]; has_more?: boolean; actions?: string[] }>(
+        "/api/security/audit",
+        { action: action || undefined, offset },
+      ),
+    placeholderData: keepPreviousData,
   });
 }
 
