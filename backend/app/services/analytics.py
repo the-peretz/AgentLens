@@ -251,6 +251,7 @@ def context_files(db: Session, since: dt.date, until: dt.date) -> dict:
             DailyContextStats.file_path,
             DailyContextStats.memory_type,
             func.sum(DailyContextStats.sessions_loaded),
+            func.count().over(),  # every file, counted before the limit
         )
         .where(*_range_filter(DailyContextStats, since, until))
         .group_by(DailyContextStats.file_path, DailyContextStats.memory_type)
@@ -259,8 +260,9 @@ def context_files(db: Session, since: dt.date, until: dt.date) -> dict:
     ).all()
     return {
         "files": [
-            {"file_path": f, "memory_type": m, "sessions_loaded": int(n)} for f, m, n in rows
-        ]
+            {"file_path": f, "memory_type": m, "sessions_loaded": int(n)} for f, m, n, _ in rows
+        ],
+        "total": rows[0][3] if rows else 0,
     }
 
 

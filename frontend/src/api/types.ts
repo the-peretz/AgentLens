@@ -478,6 +478,8 @@ export interface ContextFileRow {
 
 export interface ContextResponse {
   files: ContextFileRow[];
+  /** All files in range; `files` holds only the most loaded ones. */
+  total: number;
 }
 
 

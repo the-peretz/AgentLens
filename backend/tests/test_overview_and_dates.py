@@ -49,6 +49,26 @@ def test_previous_month_covers_the_same_days(
     assert (kpis["cost_mtd"], kpis["cost_prev_month"]) == (current, previous)
 
 
+def test_context_files_reports_the_total(database):
+    from app.services import analytics
+
+    day = dt.date(2001, 1, 1)
+    with Session(database) as db:
+        for i in range(250):
+            db.add(m.DailyContextStats(
+                date=day, file_path=f"/work/example/rules-{i}.md",
+                memory_type="Project", sessions_loaded=i + 1,
+            ))
+        db.flush()
+        result = analytics.context_files(db, since=day, until=day)
+        empty = analytics.context_files(db, since=dt.date(2000, 1, 1), until=dt.date(2000, 1, 1))
+        db.rollback()
+    assert result["total"] == 250
+    assert len(result["files"]) == 200
+    assert result["files"][0]["sessions_loaded"] == 250
+    assert empty == {"files": [], "total": 0}
+
+
 def utc_today():
     return dt.datetime.now(dt.UTC).date()
 
@@ -164,3 +184,16 @@ def test_date_ranges_follow_utc(demo, browser, zone, hour):  # noqa: F811
         expect(tab.get_by_role("button", name="7d")).to_have_attribute("aria-pressed", "true")
     finally:
         tab.close()
+
+
+def test_context_files_table_says_it_is_cut_off(page):  # noqa: F811
+    files = [
+        {"file_path": f"/work/example/rules-{i}.md", "memory_type": "Project",
+         "sessions_loaded": 300 - i}
+        for i in range(200)
+    ]
+    page.route("**/api/context?*", lambda route: route.fulfill(
+        json={"files": files, "total": 1250}
+    ))
+    page.goto("http://localhost/repos")
+    expect(page.get_by_text("Showing the 200 most loaded of 1,250 files")).to_be_visible()
