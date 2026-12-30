@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from app.coralogix import subagent_queries as sq
-from app.coralogix.client import DEFAULT_ROW_LIMIT
+from app.coralogix.client import DEFAULT_ROW_LIMIT, ResultLimitError
 from app.coralogix.queries import safe_session_id
 from app.rollup.aggregate import Row, _clamp, _email, _int, _num, _parse_ts
 
@@ -287,10 +287,15 @@ def fetch_request_rows(
     out: list[Row] = []
 
     def fetch(batch: list[str]) -> None:
-        rows = run(sq.q_subagent_requests(batch))
-        if len(rows) < row_limit:
-            out.extend(rows)
-            return
+        try:
+            rows = run(sq.q_subagent_requests(batch))
+        except ResultLimitError:
+            if len(batch) == 1:
+                raise
+        else:
+            if len(rows) < row_limit:
+                out.extend(rows)
+                return
         if len(batch) == 1:
             raise RuntimeError(
                 f"subagent requests for one session returned {len(rows)} rows, "

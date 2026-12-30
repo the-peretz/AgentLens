@@ -2,6 +2,7 @@ import datetime as dt
 import json
 import logging
 import random
+import re
 import time
 
 import httpx
@@ -26,6 +27,14 @@ DEFAULT_ROW_LIMIT = 50_000
 
 class CoralogixError(Exception):
     pass
+
+
+class ResultLimitError(CoralogixError):
+    """The answer was cut at the result limit; a narrower query can be complete."""
+
+
+# Warnings that mean the rows returned are not all the rows there are.
+_LIMIT_WARNINGS = ("NumberOfResultsLimit", "BytesScannedLimit")
 
 
 def _parse_retry_after(value: str | None) -> float | None:
@@ -71,7 +80,13 @@ class DataPrimeClient:
         url: str,
         timeout: float = 60.0,
         transport: httpx.BaseTransport | None = None,
+        fail_on_limit_warnings: bool = False,
     ) -> None:
+        """`fail_on_limit_warnings` is for callers that store what they read.
+
+        Live views leave it off and show the partial answer.
+        """
+        self._fail_on_limit_warnings = fail_on_limit_warnings
         self._configured = bool(api_key.strip())
         self._url = url
         self._last_request_at: float | None = None
@@ -160,6 +175,7 @@ class DataPrimeClient:
         }
         resp = self._post_with_retry(body)
         rows: list[dict] = []
+        warnings: list[str] = resp.headers.get_list("warning")
         for line in resp.text.splitlines():
             line = line.strip()
             if not line:
@@ -171,6 +187,9 @@ class DataPrimeClient:
                         f"query error after {len(rows)} parsed rows: "
                         f"{json.dumps(obj['error'])[:500]}"
                     )
+                for key in ("warning", "warnings"):
+                    if obj.get(key):
+                        warnings.append(json.dumps(obj[key]))
                 for result in obj.get("result", {}).get("results", []):
                     user_data = result.get("userData", "")
                     if user_data:
@@ -184,4 +203,18 @@ class DataPrimeClient:
                     f"failed to parse DataPrime response line after {len(rows)} "
                     f"parsed rows: {exc}"
                 ) from exc
+        self._check_limit_warnings(warnings)
         return rows
+
+    def _check_limit_warnings(self, warnings: list[str]) -> None:
+        text = [re.sub("[^a-z]", "", warning.lower()) for warning in warnings]
+        hit = [name for name in _LIMIT_WARNINGS if any(name.lower() in t for t in text)]
+        if not hit:
+            return
+        # Names only: the message can end up in rollup_runs.error.
+        message = f"DataPrime returned partial results ({', '.join(hit)} warning)"
+        if not self._fail_on_limit_warnings:
+            log.warning(message)
+            return
+        error = ResultLimitError if hit == ["NumberOfResultsLimit"] else CoralogixError
+        raise error(message)
