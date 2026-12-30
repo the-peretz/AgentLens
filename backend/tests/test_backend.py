@@ -369,8 +369,8 @@ def test_audit_permissions_and_safe_events(client, security, monkeypatch):
     assert all(set(e) == {"occurred_at", "actor", "action", "status"} for e in events)
     assert [(e["actor"], e["action"], e["status"]) for e in events[:7]] == [
         ("audited@example.org", "export.users", 200),
-        ("bearer", "export.users", 401),
-        ("ingest", "ingest.budget", 401),
+        ("bearer (unverified x1)", "export.users", 401),
+        ("ingest (unverified x1)", "ingest.budget", 401),
         ("audited@example.org", "extra-usage.upload", 403),
         ("audited@example.org", "seats.upload", 403),
         ("audited@example.org", "collector.revoke", 200),
@@ -389,7 +389,7 @@ def test_audit_scim_rejection(database, monkeypatch, security):
         )
         event = http.get(AUDIT, headers=security).json()["events"][0]
         assert event["action"] == "scim.users.delete"
-        assert event["actor"] == "scim"
+        assert event["actor"] == "scim (unverified x1)"
         assert event["status"] == 401
 
 

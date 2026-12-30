@@ -160,11 +160,19 @@ function csvEscape(value: string): string {
   return value;
 }
 
-/** CSV cell text for a column: numbers are emitted raw (no locale/thousands formatting), everything else via valueToText. */
+/**
+ * CSV cell text for a column: numbers are emitted raw (no locale/thousands formatting), everything else via valueToText.
+ * Spreadsheets may evaluate text as a formula when its first non-whitespace character is = + - @ (or a full-width form),
+ * or when it starts with a tab, CR or LF, so such text gets a leading apostrophe. Same rule as backend/app/exporting.py.
+ */
 function csvCellText<T>(row: T, col: Column<T>): string {
   const value = resolveExportValue(row, col);
   if (typeof value === "number") return String(value);
-  return valueToText(value);
+  const text = valueToText(value);
+  // The last four are the full-width forms of = + - @.
+  return /^(?:[\t\r\n]|\s*[=+\-@\uff1d\uff0b\uff0d\uff20])/.test(text)
+    ? `'${text}`
+    : text;
 }
 
 /** CSV header text for a column: the header string when it's a plain string, else the column key (never blank). */

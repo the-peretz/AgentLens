@@ -84,7 +84,7 @@ def multi_seat_user_timeline(email: str, db: Session = Depends(get_db)) -> dict:
         raise HTTPException(404, str(exc)) from exc
 
 
-@router.get("/adoption")
+@admin_router.get("/adoption")
 def adoption(
     days: int = Query(30, ge=1, le=730),
     month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),

@@ -19,7 +19,12 @@ from app.services.skills_agg import totals_by
 
 
 def overview_stats(
-    db: Session, since: dt.date, until: dt.date, emails: set[str] | None = None
+    db: Session,
+    since: dt.date,
+    until: dt.date,
+    emails: set[str] | None = None,
+    *,
+    by_cost: bool = True,
 ) -> dict:
     """Aggregate overview KPIs, trends, and top models/skills over a date range.
 
@@ -160,7 +165,13 @@ def overview_stats(
                 )
                 .where(DailyModelStats.date >= since, DailyModelStats.date <= until)
                 .group_by(DailyModelStats.model)
-                .order_by(func.sum(DailyModelStats.cost_usd).desc())
+                .order_by(
+                    # Viewers who do not see amounts get the order of request counts.
+                    func.sum(
+                        DailyModelStats.cost_usd if by_cost else DailyModelStats.requests
+                    ).desc(),
+                    DailyModelStats.model,
+                )
                 .limit(10)
             )
         ]

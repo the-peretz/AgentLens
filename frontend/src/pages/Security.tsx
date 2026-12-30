@@ -344,7 +344,11 @@ function Board({ range }: { range: { from: string; to: string } }) {
         <Detail
           email={openUser}
           search={location.search}
-          range={{ from: window.week_start, to: window.week_end }}
+          range={{
+            // Reaches back to the command week when command data lags behind.
+            from: board.data.notes.command_window?.week_start ?? window.week_start,
+            to: window.week_end,
+          }}
         />
       )}
     </>

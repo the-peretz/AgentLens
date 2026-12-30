@@ -250,6 +250,17 @@ export function PostureBoard({
       <p className="text-[12px] text-muted">
         {windowLine(window.week_start, window.week_end)}
       </p>
+      {notes.command_window === null && (
+        <p className="text-[12px] text-warning">
+          No command data for this period, so command checks are off.
+        </p>
+      )}
+      {notes.command_window && notes.command_window.week_end !== window.week_end && (
+        <p className="text-[12px] text-warning">
+          Command checks and the heatmap stop earlier.{" "}
+          {windowLine(notes.command_window.week_start, notes.command_window.week_end)}
+        </p>
+      )}
       <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
         {(Object.keys(AREA_LABEL) as SecurityAreaKey[]).map(tile)}
       </div>

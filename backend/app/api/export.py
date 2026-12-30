@@ -17,7 +17,14 @@ from app.api.deps import (
 )
 from app.auth import Principal, require_export_identity
 from app.config import get_settings
-from app.exporting import MEDIA_TYPES, Column, csv_stream, filename, json_stream
+from app.exporting import (
+    MEDIA_TYPES,
+    Column,
+    csv_stream,
+    filename,
+    for_spreadsheet,
+    json_stream,
+)
 from app.middleware import REDACT_KEY_PATTERN
 from app.services import analytics as analytics_svc
 from app.services import pull_requests as pull_requests_svc
@@ -211,12 +218,23 @@ def _visible(columns: Sequence[Column], principal: Principal) -> Sequence[Column
     return [c for c in columns if not REDACT_KEY_PATTERN.search(c.key)]
 
 
+def _text_safe(
+    columns: Sequence[Column], principal: Principal, measured_only: bool
+) -> Sequence[Column]:
+    """Visible columns, unchanged as a set; dashboard requests keep text as text."""
+    visible = _visible(columns, principal)
+    return for_spreadsheet(visible) if measured_only else visible
+
+
 def _dashboard_columns(
     columns: Sequence[Column], principal: Principal, db: Session, measured_only: bool, prefix: str
 ) -> Sequence[Column]:
     """Keep the public export schema stable unless a dashboard requests measured fields."""
     visible = _visible(columns, principal)
-    if not measured_only or get_settings().agentlens_demo:
+    if not measured_only:
+        return visible
+    visible = for_spreadsheet(visible)
+    if get_settings().agentlens_demo:
         return visible
     signals = set(available_signals(db, admin=_principal_is_admin(principal)))
     measured = {
@@ -359,43 +377,49 @@ def export_skills(
 @router.get("/repos")
 def export_repos(
     principal: _PrincipalDep,
+    measured_only: bool = False,
     rng: DateRange = DateRangeDep,
     format: Literal["csv", "json"] = "csv",
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     log.info("export repos by %s via %s", principal.subject, principal.via)
     payload = analytics_svc.repos(db, since=rng.from_, until=rng.to)
-    return _stream(payload["repos"], _visible(REPO_COLUMNS, principal), "repos", rng, format)
+    columns = _text_safe(REPO_COLUMNS, principal, measured_only)
+    return _stream(payload["repos"], columns, "repos", rng, format)
 
 
 @router.get("/impact")
 def export_impact(
     principal: _PrincipalDep,
+    measured_only: bool = False,
     rng: DateRange = DateRangeDep,
     format: Literal["csv", "json"] = "csv",
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     log.info("export impact by %s via %s", principal.subject, principal.via)
     payload = analytics_svc.impact(db, since=rng.from_, until=rng.to)
-    columns = _visible(IMPACT_USER_COLUMNS, principal)
+    columns = _text_safe(IMPACT_USER_COLUMNS, principal, measured_only)
     return _stream(payload["users"], columns, "impact", rng, format)
 
 
 @router.get("/mcp")
 def export_mcp(
     principal: _PrincipalDep,
+    measured_only: bool = False,
     rng: DateRange = DateRangeDep,
     format: Literal["csv", "json"] = "csv",
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     log.info("export mcp by %s via %s", principal.subject, principal.via)
     payload = analytics_svc.mcp_health(db, since=rng.from_, until=rng.to)
-    return _stream(payload["servers"], _visible(MCP_COLUMNS, principal), "mcp", rng, format)
+    columns = _text_safe(MCP_COLUMNS, principal, measured_only)
+    return _stream(payload["servers"], columns, "mcp", rng, format)
 
 
 @router.get("/seats")
 def export_seats(
     principal: _PrincipalDep,
+    measured_only: bool = False,
     format: Literal["csv", "json"] = "csv",
     month: str | None = Query(None, pattern=r"^\d{4}-\d{2}$"),
     custom_range: DateRange | None = OptionalDateRangeDep,
@@ -418,7 +442,8 @@ def export_seats(
         payload = seats_svc.seat_adoption(db, since=rng.from_, until=rng.to)
     else:
         raise HTTPException(422, "'from' and 'to' (or 'month') are required")
-    return _stream(payload["members"], SEAT_COLUMNS, "seats", rng, format)
+    columns = _text_safe(SEAT_COLUMNS, principal, measured_only)
+    return _stream(payload["members"], columns, "seats", rng, format)
 
 
 @router.get("/pull-requests")
@@ -454,5 +479,5 @@ def export_subagents(
     if view == "models":
         columns = _dashboard_columns(columns, principal, db, measured_only, "subagent-")
     else:
-        columns = _visible(columns, principal)
+        columns = _text_safe(columns, principal, measured_only)
     return _stream(payload[key], columns, f"subagents-{view}", rng, format)

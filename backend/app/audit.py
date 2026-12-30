@@ -4,13 +4,18 @@ import datetime as dt
 import logging
 import re
 
+from fastapi import HTTPException
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from app.auth import ingest_token_error, require_export_identity
+from app.config import get_settings
 from app.db import get_engine
 from app.models import SecurityEvent
+from app.scim.auth import verify_scim_token
 
 log = logging.getLogger(__name__)
 
@@ -49,6 +54,53 @@ SCIM_ACTIONS = {
 def record(actor: str, action: str, status: int, occurred_at: dt.datetime) -> None:
     with Session(get_engine()) as db, db.begin():
         db.add(SecurityEvent(actor=actor, action=action, status=status, occurred_at=occurred_at))
+
+
+def record_unverified(source: str, action: str, status: int, occurred_at: dt.datetime) -> None:
+    """Count refused requests that carried no valid credential: one row per
+    action, status and hour, holding the time of the first one."""
+    hour = occurred_at.replace(minute=0, second=0, microsecond=0)
+    prefix = f"{source} (unverified x"
+    with Session(get_engine()) as db, db.begin():
+        # Serialises writers of one row across workers until the transaction ends.
+        key = f"audit:{action}:{status}:{hour.isoformat()}"
+        db.execute(select(func.pg_advisory_xact_lock(func.hashtextextended(key, 0))))
+        event = db.scalar(
+            select(SecurityEvent)
+            .where(
+                SecurityEvent.occurred_at >= hour,
+                SecurityEvent.occurred_at < hour + dt.timedelta(hours=1),
+                SecurityEvent.action == action,
+                SecurityEvent.status == status,
+                SecurityEvent.actor.startswith(prefix, autoescape=True),
+            )
+            .limit(1)
+        )
+        if event is None:
+            db.add(SecurityEvent(
+                actor=f"{prefix}1)", action=action, status=status, occurred_at=occurred_at
+            ))
+        else:
+            event.actor = f"{prefix}{int(event.actor[len(prefix):-1]) + 1})"
+
+
+def has_credential(action: str, headers: Headers) -> bool:
+    """Whether the caller signed in or presented the token this route expects."""
+    # Only the identity boundary can set this header by the time it arrives here.
+    if headers.get("x-forwarded-email"):
+        return True
+    authorization = headers.get("authorization")
+    if action.startswith("ingest."):
+        return ingest_token_error(authorization) is None
+    if action.startswith("scim."):
+        scheme, _, presented = (authorization or "").partition(" ")
+        expected = get_settings().scim_bearer_token
+        return scheme.lower() == "bearer" and verify_scim_token(presented, expected)
+    try:
+        require_export_identity(authorization, None, None)
+    except HTTPException:
+        return False
+    return True
 
 
 class AuditMiddleware:
@@ -101,6 +153,8 @@ class AuditMiddleware:
         finally:
             if actor:
                 try:
-                    await run_in_threadpool(record, actor, action, status, occurred_at)
+                    refused = status >= 400 and not has_credential(action, headers)
+                    write = record_unverified if refused else record
+                    await run_in_threadpool(write, actor, action, status, occurred_at)
                 except Exception:
                     log.error("Security event write failed")

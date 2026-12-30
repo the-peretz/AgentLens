@@ -1453,6 +1453,8 @@ export interface SecurityBoardResponse {
     unknown_org_check: boolean;
     mcp_history_ok: boolean;
     baseline_ok: boolean;
+    /** Week the command checks and heatmap cover; null when there is no command data. */
+    command_window?: { week_start: string; week_end: string } | null;
   };
 }
 

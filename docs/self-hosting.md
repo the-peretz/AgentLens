@@ -58,17 +58,21 @@ Browser users can see fleet analytics. A group filter changes the displayed scop
 
 ### Security event history
 
-Users listed in `SECURITY_EMAILS` can open **Security** and search the latest 100 retained events across the organization. Admin access alone does not grant this permission. The list is independent of the date and group filters. Search by actor, action or HTTP status. For example, search for `403` to review requests refused by application permissions.
+Users listed in `SECURITY_EMAILS` can open **Security** and browse the retained events across the organization, newest first, 100 per page, optionally filtered by action. Admin access alone does not grant this permission. The list is independent of the date and group filters. Search the current page by actor, action or HTTP status. For example, search for `403` to review requests refused by application permissions.
 
 The application records requests to pair or revoke a collector, upload seats or spending data, change SCIM users or groups, and export dashboard data through the API. Events contain a timestamp, a trusted account email or service category, a predefined action and an HTTP status. An upload preview can return a successful status without committing data. Collector snapshots and client-side CSV downloads are outside this log.
 
-The event history excludes request bodies, query strings, credentials and raw exception text. It contains account identifiers and follows `RETENTION_DAYS`. With the default zero, records remain in PostgreSQL until removed. The 100-event display limit does not limit storage. Read-only demo actions do not create records.
+The event history excludes request bodies, query strings, credentials and raw exception text. It contains account identifiers and follows `RETENTION_DAYS`. With the default zero, records remain in PostgreSQL until removed. The page size does not limit storage. Read-only demo actions do not create records.
+
+Requests from a signed-in account or with a valid token are recorded one by one, including refused ones. Refused requests without either are counted instead: one record per action, status and hour, with the time of the first request and an actor such as `ingest (unverified x42)`.
 
 This is a best-effort request history. Requests rejected by the sign-in or origin boundary are outside its scope. An audit database failure is logged separately and does not roll back the action. Use your identity provider and proxy logs for sign-in events, and monitor application logs for failed audit writes.
 
 ### SCIM
 
 Set `SCIM_ENABLED=true` and `SCIM_BEARER_TOKEN`. Configure the IdP provisioning app with base URL `https://dashboard.example.org/scim/v2` and bearer authentication. The service implements ServiceProviderConfig and user and group listing, creation, retrieval, replacement, patching and deletion. Sync users before group membership. Match user email addresses to the telemetry identities. Deactivation changes directory data. Control browser access through IdP assignments.
+
+`active` accepts JSON booleans and the text `true` or `false` in any case. `userName` and `displayName` must be text. For these three, a one-entry list such as `[{"value": "..."}]` is read as the string inside it. Group PATCH follows RFC 7644: `replace` sets the whole member list, `remove` on `members` without a filter or value empties the group, and group reads support `excludedAttributes=members`. Operations the service cannot apply return a SCIM 400 error, attributes it does not store are accepted and skipped, and a second group with an existing name returns 409.
 
 ## MCP
 
@@ -114,6 +118,8 @@ On team deployments, AgentLens uses retained PostgreSQL records to decide which 
 - Skills, Desktop, subagents, PRs and MCP Health appear after the corresponding records arrive. Tickets require a recognized key on a PR or session branch. The MCP server works independently of MCP Health.
 - Overview hides unsupported sections even in saved views. The rollups store some missing numeric fields as zero. Overview requires a positive retained value for session counts, input and output tokens, API errors and admin billing. An all-zero history can therefore hide a metric until a nonzero event arrives.
 - Connections, personal reports, seat and usage imports, operational status and the security audit log remain accessible under their existing permissions. The synthetic demos show the full sample feature set.
+
+CSV files downloaded from the dashboard, including requests with `measured_only=true`, put an apostrophe before text whose first non-space character is `=`, `+`, `-` or `@` (or a full-width form of these), and before text that starts with a tab or a line break, so a spreadsheet shows it as text. Numbers are unchanged. API exports without `measured_only=true`, and all JSON exports, keep exact values for scripts. Import those as data, not as formulas, before opening them in a spreadsheet.
 
 Dashboard downloads request measured columns where supported. Existing export API clients keep the default schema unless they supply `measured_only=true`. Role restrictions apply in both cases. The source for an optional value matters. For example, user-level cost totals alone cannot demonstrate the session-level cost behind a pull request.
 

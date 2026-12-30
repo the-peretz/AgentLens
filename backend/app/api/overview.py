@@ -19,7 +19,7 @@ from app.coralogix.client import CoralogixError, DataPrimeClient
 from app.services import overview as overview_svc
 from app.services.automation import preferences
 from app.services.operations import operations_summary
-from app.viewer import require_admin
+from app.viewer import Viewer, get_viewer, require_admin
 
 log = logging.getLogger(__name__)
 
@@ -31,6 +31,7 @@ def overview(
     days: int = Query(30, ge=1, le=730),
     custom_range: DateRange | None = OptionalDateRangeDep,
     emails: set[str] | None = GroupEmailsDep,
+    viewer: Viewer = Depends(get_viewer),
     db: Session = Depends(get_db),
 ) -> dict:
     today = dt.date.today()
@@ -40,7 +41,9 @@ def overview(
     else:
         since = today - dt.timedelta(days=days)
         until = upper_bound()
-    return overview_svc.overview_stats(db, since=since, until=until, emails=emails)
+    return overview_svc.overview_stats(
+        db, since=since, until=until, emails=emails, by_cost=viewer.is_admin
+    )
 
 
 @router.get("/today")

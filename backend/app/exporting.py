@@ -16,13 +16,12 @@ Column selection and row-to-value semantics (shared by both `csv_stream` and
   the one exception: CSV renders them in fixed notation (see `_plain_float`)
   because `str(1e-07)` produces `"1e-07"`, which a spreadsheet imports as
   text and silently drops from a `SUM()`. JSON keeps native numbers.
-- NOT mitigated, deliberately: CSV formula injection. A field starting with
-  `=`, `+`, `-`, `@` or a tab is evaluated as a formula by Excel/Sheets, and
-  `branch`/`repo`/`user_name` are user-influenced. Prefixing a quote would
-  break the byte-fidelity that decision 4's `jq`/pandas consumers rely on,
-  and RFC 4180 quoting does NOT mitigate it (Excel evaluates after
-  unquoting), so a half-measure would cost the contract without closing the
-  hole. Recorded as an accepted risk; see docs/integrations.md.
+- Spreadsheets may evaluate a text cell as a formula when its first character
+  after any whitespace is `=`, `+`, `-`, `@` or a full-width form of these, or
+  when it starts with a tab, CR or LF. A column marked `spreadsheet_safe` (the
+  dashboard downloads) puts an apostrophe in front of such text in CSV; numbers
+  are never changed. Unmarked columns (scripts) keep exact values, as does
+  JSON; see docs/self-hosting.md. DataTable.tsx applies the same rule.
 - `bool`/`dict`/`list` values have no sensible RFC 4180 representation, so
   CSV falls back to `str(value)` (`"True"`/`"False"`, or Python's `str()` of
   the collection). JSON keeps the native type untouched.
@@ -32,8 +31,9 @@ import csv
 import datetime as dt
 import io
 import json
+import re
 from collections.abc import Iterable, Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from decimal import Decimal
 
 
@@ -41,9 +41,18 @@ from decimal import Decimal
 class Column:
     key: str
     header: str | None = None
+    spreadsheet_safe: bool = False
 
+
+# The last four are the full-width forms of = + - @.
+_FORMULA_START = re.compile(r"[\t\r\n]|[\s\ufeff]*[=+\-@\uff1d\uff0b\uff0d\uff20]")
 
 MEDIA_TYPES = {"csv": "text/csv; charset=utf-8", "json": "application/json"}
+
+
+def for_spreadsheet(columns: Sequence[Column]) -> list[Column]:
+    """The same columns, with text kept as text in CSV."""
+    return [replace(column, spreadsheet_safe=True) for column in columns]
 
 
 def csv_stream(rows: Iterable[dict], columns: Sequence[Column]) -> Iterator[str]:
@@ -64,10 +73,16 @@ def csv_stream(rows: Iterable[dict], columns: Sequence[Column]) -> Iterator[str]
     buffer.truncate(0)
 
     for row in rows:
-        writer.writerow([_csv_value(row.get(column.key)) for column in columns])
+        writer.writerow([_csv_cell(row.get(column.key), column) for column in columns])
         yield buffer.getvalue()
         buffer.seek(0)
         buffer.truncate(0)
+
+
+def _csv_cell(value: object, column: Column) -> str:
+    if column.spreadsheet_safe and isinstance(value, str) and _FORMULA_START.match(value):
+        return "'" + value
+    return _csv_value(value)
 
 
 def _csv_value(value: object) -> str:

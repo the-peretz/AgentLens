@@ -73,7 +73,12 @@ def cowork_overview(db: Session, start: dt.date, end: dt.date) -> dict[str, Any]
     }
 
 
-def cowork_users(db: Session, start: dt.date, end: dt.date) -> list[dict[str, Any]]:
+# The `by_cost=False` orders below are for viewers who do not see amounts.
+
+
+def cowork_users(
+    db: Session, start: dt.date, end: dt.date, *, by_cost: bool = True
+) -> list[dict[str, Any]]:
     _check_range(start, end)
     t = DailyCoworkUserStats
     rows = db.execute(
@@ -89,7 +94,7 @@ def cowork_users(db: Session, start: dt.date, end: dt.date) -> list[dict[str, An
         )
         .where(t.date >= start, t.date <= end)
         .group_by(t.user_email)
-        .order_by(func.sum(t.cost_usd).desc())
+        .order_by(func.sum(t.cost_usd if by_cost else t.requests).desc(), t.user_email)
     ).all()
     return [
         {
@@ -106,14 +111,16 @@ def cowork_users(db: Session, start: dt.date, end: dt.date) -> list[dict[str, An
     ]
 
 
-def cowork_models(db: Session, start: dt.date, end: dt.date) -> list[dict[str, Any]]:
+def cowork_models(
+    db: Session, start: dt.date, end: dt.date, *, by_cost: bool = True
+) -> list[dict[str, Any]]:
     _check_range(start, end)
     t = DailyCoworkModelStats
     rows = db.execute(
         select(t.model, func.sum(t.requests), func.sum(t.cost_usd))
         .where(t.date >= start, t.date <= end)
         .group_by(t.model)
-        .order_by(func.sum(t.cost_usd).desc())
+        .order_by(func.sum(t.cost_usd if by_cost else t.requests).desc(), t.model)
     ).all()
     return [
         {"model": m, "requests": int(r or 0), "cost_usd": round(float(c or 0), 6)}
@@ -219,7 +226,9 @@ def cowork_plugins(db: Session, start: dt.date, end: dt.date) -> list[dict[str, 
     ]
 
 
-def cowork_mcp(db: Session, start: dt.date, end: dt.date) -> dict[str, Any]:
+def cowork_mcp(
+    db: Session, start: dt.date, end: dt.date, *, by_cost: bool = True
+) -> dict[str, Any]:
     _check_range(start, end)
     s, tt = DailyCoworkMcpStats, DailyCoworkMcpToolStats
     server_rows = db.execute(
@@ -234,7 +243,9 @@ def cowork_mcp(db: Session, start: dt.date, end: dt.date) -> dict[str, Any]:
                func.sum(tt.cost_usd))
         .where(tt.date >= start, tt.date <= end)
         .group_by(tt.server_name, tt.tool_name)
-        .order_by(func.sum(tt.cost_usd).desc())
+        .order_by(
+            func.sum(tt.cost_usd if by_cost else tt.calls).desc(), tt.server_name, tt.tool_name
+        )
     ).all()
     servers = []
     for name, conn, fail, disc, ms_weighted in server_rows:

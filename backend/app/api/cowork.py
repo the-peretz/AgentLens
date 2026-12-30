@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import DateRange, DateRangeDep, get_db
 from app.services import cowork as svc
+from app.viewer import Viewer, get_viewer
 
 router = APIRouter(prefix="/api/cowork", tags=["cowork"])
 
@@ -29,17 +30,25 @@ def overview(rng: DateRange = DateRangeDep, db: Session = Depends(get_db)) -> di
 
 
 @router.get("/users")
-def users(rng: DateRange = DateRangeDep, db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def users(
+    rng: DateRange = DateRangeDep,
+    viewer: Viewer = Depends(get_viewer),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
     try:
-        return svc.cowork_users(db, rng.from_, rng.to)
+        return svc.cowork_users(db, rng.from_, rng.to, by_cost=viewer.is_admin)
     except ValueError as exc:
         raise _translate(exc) from exc
 
 
 @router.get("/models")
-def models(rng: DateRange = DateRangeDep, db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+def models(
+    rng: DateRange = DateRangeDep,
+    viewer: Viewer = Depends(get_viewer),
+    db: Session = Depends(get_db),
+) -> list[dict[str, Any]]:
     try:
-        return svc.cowork_models(db, rng.from_, rng.to)
+        return svc.cowork_models(db, rng.from_, rng.to, by_cost=viewer.is_admin)
     except ValueError as exc:
         raise _translate(exc) from exc
 
@@ -69,8 +78,12 @@ def plugins(rng: DateRange = DateRangeDep, db: Session = Depends(get_db)) -> lis
 
 
 @router.get("/mcp")
-def mcp(rng: DateRange = DateRangeDep, db: Session = Depends(get_db)) -> dict[str, Any]:
+def mcp(
+    rng: DateRange = DateRangeDep,
+    viewer: Viewer = Depends(get_viewer),
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
     try:
-        return svc.cowork_mcp(db, rng.from_, rng.to)
+        return svc.cowork_mcp(db, rng.from_, rng.to, by_cost=viewer.is_admin)
     except ValueError as exc:
         raise _translate(exc) from exc
