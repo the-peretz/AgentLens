@@ -29,10 +29,22 @@ def _int(v: Any) -> int:
 _SKILL_NAME_MAX = 200
 _TOOL_NAME_MAX = 256
 _EMAIL_MAX = 320
+# Column widths for client-supplied text.
+_ORG_EMAIL_MAX = 255
+_ORG_ID_MAX = 36
+_SESSION_ID_MAX = 100
+_MODEL_MAX = 100
+_REPO_MAX = 300
+_SERVER_NAME_MAX = 200
 
 
 def _clamp(value: str, limit: int) -> str:
-    return value[:limit]
+    """Fit text into a column.
+
+    PostgreSQL rejects over-long values, NUL and lone surrogates, and one such
+    value would fail the whole day's job.
+    """
+    return value.replace("\x00", "").encode("utf-8", "ignore").decode()[:limit]
 
 
 def _email(row: Row) -> str:
@@ -74,7 +86,21 @@ def _parse_ts(value: Any) -> dt.datetime | None:
 
 
 def _index_by_email(rows: list[Row]) -> dict[str, Row]:
-    return {_email(r): r for r in rows if _email(r)}
+    """Numeric columns by address, adding up the spellings of one address."""
+    out: dict[str, Row] = {}
+    for r in rows:
+        email = _email(r)
+        if not email:
+            continue
+        totals = out.setdefault(email, {})
+        for field, value in r.items():
+            if field != "user_email":
+                totals[field] = totals.get(field, 0.0) + _num(value)
+    return out
+
+
+def _org_id(row: Row) -> str:
+    return _clamp(str(row.get("org_id") or "").strip(), _ORG_ID_MAX)
 
 
 def classify_limit(message: str | None) -> str | None:
@@ -98,8 +124,8 @@ def build_org_usage_daily(
     values: dict[tuple[str, str], dict[str, Any]] = {}
     for rows, is_cli in ((cli_rows, True), (desktop_rows, False)):
         for row in rows:
-            email = _email(row)
-            org_id = str(row.get("org_id") or "").strip()
+            email = _clamp(_email(row), _ORG_EMAIL_MAX)
+            org_id = _org_id(row)
             if not email or not org_id:
                 continue
             key = (email, org_id)
@@ -140,7 +166,7 @@ def build_org_usage_daily(
                 target["last_ts"] = last_ts
     errors: dict[tuple[str, str], int] = defaultdict(int)
     for row in error_rows:
-        email, org_id = _email(row), str(row.get("org_id") or "").strip()
+        email, org_id = _clamp(_email(row), _ORG_EMAIL_MAX), _org_id(row)
         if email and org_id:
             errors[(email, org_id)] += 1
     return [
@@ -167,15 +193,15 @@ def detect_org_switches(
 ) -> list[Row]:
     segments: dict[str, list[tuple[dt.datetime, dt.datetime, str, Row]]] = defaultdict(list)
     for row in session_rows:
-        email, org_id = _email(row), str(row.get("org_id") or "").strip()
+        email, org_id = _clamp(_email(row), _ORG_EMAIL_MAX), _org_id(row)
         start_ts, end_ts = _parse_ts(row.get("start_ts")), _parse_ts(row.get("end_ts"))
         if email and org_id and start_ts is not None and end_ts is not None:
             segments[email].append((start_ts, end_ts, org_id, row))
     errors: dict[tuple[str, str], list[tuple[dt.datetime, str | None]]] = defaultdict(list)
     for row in error_rows:
         email, org_id, ts = (
-            _email(row),
-            str(row.get("org_id") or "").strip(),
+            _clamp(_email(row), _ORG_EMAIL_MAX),
+            _clamp(str(row.get("org_id") or "").strip(), _ORG_ID_MAX),
             _parse_ts(row.get("ts")),
         )
         if email and org_id and ts is not None:
@@ -270,9 +296,9 @@ def merge_user_daily(
     models: dict[str, dict[str, int]] = defaultdict(dict)
     for r in model_rows:
         email = _email(r)
-        model = str(r.get("model") or "")
+        model = _clamp(str(r.get("model") or ""), _MODEL_MAX)
         if email and model:
-            models[email][model] = _int(r.get("requests"))
+            models[email][model] = models[email].get(model, 0) + _int(r.get("requests"))
 
     emails = set(api) | set(sessions) | set(prompts) | set(tools) | set(subagents) | set(errors)
     out: list[Row] = []
@@ -299,24 +325,23 @@ def merge_user_daily(
 
 
 def build_model_daily(day: dt.date, model_rows: list[Row]) -> list[Row]:
-    out: list[Row] = []
+    merged: dict[str, Row] = {}
     for r in model_rows:
-        model = str(r.get("model") or "")
+        model = _clamp(str(r.get("model") or ""), _MODEL_MAX)
         if not model:
             continue
-        out.append(
-            {
-                "date": day,
-                "model": model,
-                "requests": _int(r.get("requests")),
-                "cost_usd": _num(r.get("cost_usd")),
-                "input_tokens": _int(r.get("input_tokens")),
-                "output_tokens": _int(r.get("output_tokens")),
-                "cache_read_tokens": _int(r.get("cache_read_tokens")),
-                "cache_creation_tokens": _int(r.get("cache_creation_tokens")),
-            }
+        m = merged.setdefault(
+            model,
+            {"date": day, "model": model, "requests": 0, "cost_usd": 0.0,
+             "input_tokens": 0, "output_tokens": 0,
+             "cache_read_tokens": 0, "cache_creation_tokens": 0},
         )
-    return out
+        m["requests"] += _int(r.get("requests"))
+        m["cost_usd"] += _num(r.get("cost_usd"))
+        for field in ("input_tokens", "output_tokens", "cache_read_tokens",
+                      "cache_creation_tokens"):
+            m[field] += _int(r.get(field))
+    return list(merged.values())
 
 
 def build_skill_daily(day: dt.date, invoke_rows: list[Row], result_rows: list[Row]) -> list[Row]:
@@ -421,7 +446,7 @@ def build_repo_daily(day: dt.date, repo_rows: list[Row], file_op_rows: list[Row]
     merged: dict[tuple, Row] = {}
     branch_counts: dict[tuple, dict[str, int]] = defaultdict(dict)
     for r in repo_rows:
-        email, repo = _email(r), str(r.get("repo") or "")
+        email, repo = _email(r), _clamp(str(r.get("repo") or ""), _REPO_MAX)
         if not (email and repo):
             continue
         key = (email, repo)
@@ -432,11 +457,11 @@ def build_repo_daily(day: dt.date, repo_rows: list[Row], file_op_rows: list[Row]
         )
         n = _int(r.get("sessions"))
         m["sessions"] += n
-        branch = str(r.get("branch") or "")
+        branch = _clamp(str(r.get("branch") or ""), _REPO_MAX)
         if branch:
             branch_counts[key][branch] = branch_counts[key].get(branch, 0) + n
     for r in file_op_rows:
-        email, repo = _email(r), str(r.get("repo") or "")
+        email, repo = _email(r), _clamp(str(r.get("repo") or ""), _REPO_MAX)
         if not (email and repo):
             continue
         key = (email, repo)
@@ -457,16 +482,18 @@ def build_repo_daily(day: dt.date, repo_rows: list[Row], file_op_rows: list[Row]
 
 
 def build_context_daily(day: dt.date, rows: list[Row]) -> list[Row]:
-    return [
-        {
-            "date": day,
-            "file_path": str(r["file_path"]),
-            "memory_type": str(r.get("memory_type") or ""),
-            "sessions_loaded": _int(r.get("sessions_loaded")),
-        }
-        for r in rows
-        if r.get("file_path")
-    ]
+    merged: dict[tuple[str, str], Row] = {}
+    for r in rows:
+        path = _clamp(str(r.get("file_path") or ""), 500)
+        if not path:
+            continue
+        memory_type = _clamp(str(r.get("memory_type") or ""), 40)
+        m = merged.setdefault(
+            (path, memory_type),
+            {"date": day, "file_path": path, "memory_type": memory_type, "sessions_loaded": 0},
+        )
+        m["sessions_loaded"] += _int(r.get("sessions_loaded"))
+    return list(merged.values())
 
 
 _IMPACT_MAP: dict[tuple[str, str], str] = {
@@ -512,7 +539,7 @@ _REPO_IMPACT_MAP: dict[tuple[str, str], str] = {
 def build_repo_impact_daily(day: dt.date, rows: list[Row]) -> list[Row]:
     merged: dict[tuple[str, str], Row] = {}
     for r in rows:
-        email, repo = _email(r), str(r.get("repo") or "")
+        email, repo = _email(r), _clamp(str(r.get("repo") or ""), _REPO_MAX)
         col = _REPO_IMPACT_MAP.get(
             (str(r.get("metric") or ""), str(r.get("metric_type") or ""))
         )
@@ -547,7 +574,7 @@ def build_mcp_daily(day: dt.date, rows: list[Row]) -> list[Row]:
     merged: dict[str, Row] = {}
     transport_events: dict[str, dict[str, int]] = defaultdict(dict)
     for r in rows:
-        server = str(r.get("server_name") or "")
+        server = _clamp(str(r.get("server_name") or ""), _SERVER_NAME_MAX)
         if not server:
             continue
         m = merged.setdefault(
@@ -564,7 +591,7 @@ def build_mcp_daily(day: dt.date, rows: list[Row]) -> list[Row]:
             m["failures"] += n
         elif status == "disconnected":
             m["disconnects"] += n
-        transport = str(r.get("transport") or "")
+        transport = _clamp(str(r.get("transport") or ""), 40)
         if transport:
             t = transport_events[server]
             t[transport] = t.get(transport, 0) + n
@@ -584,7 +611,7 @@ def build_mcp_user_daily(day: dt.date, rows: list[Row]) -> list[Row]:
     """
     merged: dict[tuple[str, str], Row] = {}
     for r in rows:
-        server = str(r.get("server_name") or "")
+        server = _clamp(str(r.get("server_name") or ""), _SERVER_NAME_MAX)
         email = _email(r)
         if not (server and email):
             continue
@@ -713,7 +740,7 @@ def build_user_command_daily(day: dt.date, rows: list[Row]) -> list[Row]:
 
 
 def _by_sid(rows: list[Row]) -> dict[str, Row]:
-    return {str(r["session_id"]): r for r in rows if r.get("session_id")}
+    return {_session_id_of(r): r for r in rows if _session_id_of(r)}
 
 
 def _latest_end_by_sid(rows: list[Row]) -> dict[str, Row]:
@@ -724,10 +751,9 @@ def _latest_end_by_sid(rows: list[Row]) -> dict[str, Row]:
     """
     out: dict[str, Row] = {}
     for r in rows:
-        sid = r.get("session_id")
+        sid = _session_id_of(r)
         if not sid:
             continue
-        sid = str(sid)
         new = _parse_ts(r.get("ended_at"))
         kept = _parse_ts(out[sid].get("ended_at")) if sid in out else None
         if sid not in out or (new is not None and (kept is None or new > kept)):
@@ -794,8 +820,8 @@ def _dominant_models(model_rows: list[Row]) -> dict[str, str]:
     """
     best: dict[str, tuple[int, str]] = {}
     for r in model_rows:
-        sid = str(r.get("session_id") or "")
-        model = str(r.get("model") or "")
+        sid = _session_id_of(r)
+        model = _clamp(str(r.get("model") or ""), _MODEL_MAX)
         if not sid or not model or model.strip().lower() == "unknown":
             continue
         requests = _int(r.get("requests"))
@@ -823,10 +849,10 @@ def build_session_summaries(
     zero["ended_at"] = None
     out: list[Row] = []
     for r in meta_rows:
-        sid = str(r.get("session_id") or "")
+        sid = _session_id_of(r)
         if not sid:
             continue
-        meta_model = str(r.get("model") or "")
+        meta_model = _clamp(str(r.get("model") or ""), _MODEL_MAX)
         if meta_model.strip().lower() in {"", "unknown"}:
             model = dominant_models.get(sid, "")
         else:
@@ -835,11 +861,11 @@ def build_session_summaries(
             {
                 "session_id": sid,
                 "user_email": _email(r),
-                "user_name": str(r.get("user_name") or ""),
-                "repo": str(r.get("repo") or ""),
-                "branch": str(r.get("branch") or ""),
+                "user_name": _clamp(str(r.get("user_name") or ""), 200),
+                "repo": _clamp(str(r.get("repo") or ""), _REPO_MAX),
+                "branch": _clamp(str(r.get("branch") or ""), _REPO_MAX),
                 "model": model,
-                "terminal_type": str(r.get("terminal_type") or ""),
+                "terminal_type": _clamp(str(r.get("terminal_type") or ""), 40),
                 "started_at": _parse_ts(r.get("started_at")),
                 **metrics.get(sid, zero),
             }
@@ -917,7 +943,7 @@ def build_pull_requests(rows: list[Row]) -> list[Row]:
     """
     by_url: dict[str, Row] = {}
     for r in rows:
-        raw_url = str(r.get("pr_url") or "").strip()
+        raw_url = _clamp(str(r.get("pr_url") or "").strip(), _PR_URL_MAX + 1)
         session_id = str(r.get("session_id") or "").strip()
         created_at = _parse_ts(r.get("created_at"))
         match = _PR_URL_RE.match(raw_url) if len(raw_url) <= _PR_URL_MAX else None
@@ -984,6 +1010,26 @@ def build_session_model_usage(day: dt.date, rows: list[Row]) -> list[Row]:
         row["cost_usd"] += _num(r.get("cost_usd"))
         for field in ("input_tokens", "output_tokens", "cache_read_tokens",
                       "cache_creation_tokens"):
+            row[field] += _int(r.get(field))
+    return list(merged.values())
+
+
+def build_session_counts(
+    day: dt.date, prompt_rows: list[Row], tool_rows: list[Row], error_rows: list[Row]
+) -> list[Row]:
+    """One row per session: the prompts, tool calls and API errors of `day` alone."""
+    merged: dict[str, Row] = {}
+    for field, rows in (
+        ("prompts", prompt_rows), ("tool_calls", tool_rows), ("api_errors", error_rows)
+    ):
+        for r in rows:
+            sid = _session_id_of(r)
+            if not sid:
+                continue
+            row = merged.setdefault(
+                sid,
+                {"date": day, "session_id": sid, "prompts": 0, "tool_calls": 0, "api_errors": 0},
+            )
             row[field] += _int(r.get(field))
     return list(merged.values())
 

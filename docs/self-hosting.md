@@ -97,6 +97,16 @@ For detailed historical views, AgentLens queries existing Coralogix data. It doe
 
 Use the [sample crontab](../scripts/jobs.crontab) for nightly rollups. Adjust the checkout path and use a UTC scheduler. Rollup scheduling is separate from the opt-in report scheduler. Today, recent sessions, span timelines and skill flows query the telemetry service directly. Historical views read PostgreSQL. Configure `JIRA_BASE_URL` and comma-separated `JIRA_PROJECT_KEYS` to link ticket keys.
 
+### Rollup safeguards
+
+Rollups work on completed UTC days, so `--date` refuses today and later dates. Only one rollup runs at a time: a second command exits with status 1 without doing anything, so run it again when the first finishes. A nightly run that meets a long manual backfill is skipped this way, and the next `--backfill 3` picks up its day.
+
+- **Stored days are kept when telemetry returns nothing.** The telemetry service can retain less history than PostgreSQL. A job whose answer is empty while rows are stored for that day leaves them in place, also under `--force` and `--only`, and the command exits with status 1 naming the job. It is recorded as failed unless an earlier run of it had completed; that record stays, so coverage does not drop. The organization usage and account switch jobs merge Claude Code and Desktop telemetry, and keep the stored day in the same way when either source returns nothing although that day has stored usage from it. If the day really holds nothing, repeat the command with `--allow-empty`, together with `--date` and `--only` to limit what it can delete. Deleted rows cannot be recovered. An answer that is smaller but not empty still replaces the stored rows.
+- **Partial answers fail the job.** A job fails when the service returns any limit warning, such as a result or scan limit, or as many rows as the 50,000-row query limit. The check for sessions from earlier days that are still open is skipped on a limit warning, without failing the job.
+- **`--retry-failed`** runs only the jobs recorded as failed, each on the day it failed.
+
+Sessions resumed on later days add up their prompts, tool calls and API errors per day. Days rolled up before this was introduced have no per-day counts, and their sessions keep the stored totals. To fill them in for days the telemetry service still holds, run `python -m app.rollup --backfill 30 --only session_breakdown`, with the range matched to its retention. Days it no longer holds are reported as failed and stay unchanged.
+
 ### Available analytics
 
 On team deployments, AgentLens uses retained PostgreSQL records to decide which dashboard sections to show. It does not inspect your SIEM schema or send extra queries to your SIEM for this check. The check applies across the deployment, independent of the selected dates and group. A supported feature may still have no activity in a particular period.

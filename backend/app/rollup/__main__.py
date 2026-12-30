@@ -4,7 +4,8 @@ import logging
 import os
 import sys
 
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
@@ -13,9 +14,21 @@ from app.db import get_engine
 from app.integrations.slack.alerts import maybe_alert_rollup_failures
 from app.integrations.slack.client import WebApiSlackClient
 from app.models import SlackDigestConfig
-from app.rollup.runner import JOBS, backfill, completed_days, failed_jobs_on_days, rollup_date
+from app.rollup.runner import (
+    JOBS,
+    backfill,
+    completed_days,
+    failed_jobs_on_days,
+    rerun_jobs,
+    rollup_date,
+    utc_today,
+)
 
 log = logging.getLogger(__name__)
+
+# PostgreSQL advisory lock held by a running rollup. Distinct from the history
+# cleanup's key: the two may run side by side.
+ROLLUP_LOCK_KEY = 473180252
 
 
 def _missing_days(db: Session, days: int, today: dt.date) -> list[dt.date]:
@@ -99,7 +112,19 @@ def main(argv: list[str] | None = None) -> int:
             "into --only. Exits 0 when nothing is recorded failed."
         ),
     )
+    parser.add_argument(
+        "--allow-empty",
+        action="store_true",
+        help=(
+            "Let an empty telemetry result replace rows already stored for a day. "
+            "Without it such a job fails and the stored rows are kept. Use it only "
+            "when you know the day really holds nothing: it cannot be undone."
+        ),
+    )
     args = parser.parse_args(argv)
+
+    if args.date and args.date >= utc_today():
+        parser.error(f"--date must be before today (UTC): {utc_today()} is not over yet")
 
     only: list[str] | None = None
     if args.only is not None:
@@ -123,32 +148,73 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
     if not settings.coralogix_api_key.strip():
         parser.error("Configure CORALOGIX_API_KEY before running rollups")
-    client = DataPrimeClient(api_key=settings.coralogix_api_key, url=settings.coralogix_query_url)
+    client = DataPrimeClient(
+        api_key=settings.coralogix_api_key,
+        url=settings.coralogix_query_url,
+        fail_on_limit_warnings=True,
+    )
+    # A connection of its own: the lock lasts as long as it does, whatever the
+    # rollup commits.
+    with get_engine().connect().execution_options(isolation_level="AUTOCOMMIT") as lock:
+        if not lock.scalar(
+            text("SELECT pg_try_advisory_lock(:key)"), {"key": ROLLUP_LOCK_KEY}
+        ):
+            log.error("Another rollup is running; nothing was done. Retry when it finishes.")
+            return 1
+        try:
+            return _run(args, only, client)
+        finally:
+            # Unlock rather than only close: the connection goes back to the
+            # pool, and a closed one is released by the server a moment later.
+            try:
+                lock.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": ROLLUP_LOCK_KEY})
+            except DBAPIError:
+                # A dropped connection has already released the lock.
+                log.warning("could not release the rollup lock", exc_info=True)
+                lock.invalidate()
+
+
+def _retry_failed(session: Session, client: DataPrimeClient, args: argparse.Namespace) -> int:
+    """Re-run the (day, job) pairs recorded failed among the target days."""
+    if args.date:
+        target_days = [args.date]
+    else:
+        today = utc_today()
+        target_days = [today - dt.timedelta(days=o) for o in range(args.backfill, 0, -1)]
+    failed_map = failed_jobs_on_days(session, target_days)
+    phantom = sorted({j for jobs in failed_map.values() for j in jobs} - set(JOBS))
+    if phantom:
+        log.warning(
+            "--retry-failed: ignoring %d job(s) no longer in the job table: %s",
+            len(phantom), ", ".join(phantom),
+        )
+    jobs_by_day = {
+        day: known
+        for day, jobs in failed_map.items()
+        if (known := [j for j in JOBS if j in jobs])
+    }
+    if not jobs_by_day:
+        log.info("--retry-failed: no failed jobs recorded, nothing to do")
+        return 0
+    still_failed = rerun_jobs(session, client, jobs_by_day, allow_empty=args.allow_empty)
+    if still_failed:
+        detail = ", ".join(
+            f"{d.isoformat()} ({', '.join(jobs)})" for d, jobs in sorted(still_failed.items())
+        )
+        log.error("retry had failed jobs on %d day(s): %s", len(still_failed), detail)
+    _alert_if_configured(session)
+    return 1 if still_failed else 0
+
+
+def _run(args: argparse.Namespace, only: list[str] | None, client: DataPrimeClient) -> int:
     session = sessionmaker(bind=get_engine(), expire_on_commit=False)()
     try:
         if args.retry_failed:
-            if args.date:
-                target_days = [args.date]
-            else:
-                today = dt.date.today()
-                target_days = [
-                    today - dt.timedelta(days=o) for o in range(args.backfill, 0, -1)
-                ]
-            failed_map = failed_jobs_on_days(session, target_days)
-            only = sorted({job for jobs in failed_map.values() for job in jobs})
-            phantom = [j for j in only if j not in set(JOBS)]
-            if phantom:
-                log.warning(
-                    "--retry-failed: ignoring %d job(s) no longer in the job table: %s",
-                    len(phantom), ", ".join(phantom),
-                )
-                only = [j for j in only if j in set(JOBS)]
-            if not only:
-                log.info("--retry-failed: no failed jobs recorded, nothing to do")
-                return 0
-            log.info("--retry-failed: re-running %s", ", ".join(only))
+            return _retry_failed(session, client, args)
         if args.date:
-            counts = rollup_date(session, client, args.date, only=only)
+            counts = rollup_date(
+                session, client, args.date, only=only, allow_empty=args.allow_empty
+            )
             print(counts)
             selected = set(only) if only else set(JOBS)
             failed = sorted(selected - set(counts))
@@ -158,11 +224,18 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             _alert_if_configured(session)
             return 0
+        refused: dict[dt.date, list[str]] = {}
         processed = backfill(
-            session, client, args.backfill, force=args.force or only is not None, only=only
+            session,
+            client,
+            args.backfill,
+            force=args.force or only is not None,
+            only=only,
+            allow_empty=args.allow_empty,
+            refused=refused,
         )
         if only is None:
-            missing = _missing_days(session, args.backfill, dt.date.today())
+            missing = _missing_days(session, args.backfill, utc_today())
             if missing:
                 log.error(
                     "backfill left %d day(s) incomplete: %s",
@@ -172,6 +245,8 @@ def main(argv: list[str] | None = None) -> int:
                 _alert_if_configured(session)
                 return 1
         failed_jobs = failed_jobs_on_days(session, processed)
+        for day, jobs in refused.items():
+            failed_jobs[day] = sorted({*failed_jobs.get(day, []), *jobs})
         if only is not None:
             selected = set(only)
             failed_jobs = {

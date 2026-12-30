@@ -311,6 +311,13 @@ class SessionSummary(Base):
     api_errors: Mapped[int] = mapped_column(Integer, default=0)
 
 
+Index(
+    "ix_session_summaries_user_email_started_at",
+    SessionSummary.user_email,
+    SessionSummary.started_at.desc().nulls_last(),
+)
+
+
 class ClaudePullRequest(Base):
     __tablename__ = "claude_pull_requests"
 
@@ -350,6 +357,18 @@ class SessionActivity(Base):
     session_id: Mapped[str] = mapped_column(String(100), primary_key=True, index=True)
     active_user_seconds: Mapped[int] = mapped_column(BigInteger, default=0)
     active_cli_seconds: Mapped[int] = mapped_column(BigInteger, default=0)
+
+
+class DailySessionCounts(Base):
+    """What one session did on one day; `session_summaries` holds the totals."""
+
+    __tablename__ = "daily_session_counts"
+
+    date: Mapped[dt.date] = mapped_column(Date, primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(100), primary_key=True, index=True)
+    prompts: Mapped[int] = mapped_column(Integer, default=0)
+    tool_calls: Mapped[int] = mapped_column(Integer, default=0)
+    api_errors: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class OrgMember(Base):

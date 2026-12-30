@@ -279,9 +279,9 @@ def q_pr_created() -> str:
 
 
 def q_session_end() -> str:
-    return f"""source spans
-| filter {APP} && $l.operationName == 'session.stop'
-| choose {SESSION} as session_id, $m.timestamp as ended_at"""
+    # One row per session: a stop is emitted every turn, and raw spans would
+    # reach the row cap long before the sessions do.
+    return _session_agg("session.stop", "max($m.timestamp) as ended_at")
 
 
 def _session_agg(op: str, aggs: str) -> str:

@@ -28,6 +28,49 @@ class CoralogixError(Exception):
     pass
 
 
+class LimitError(CoralogixError):
+    """A limit was reached: the rows returned are not all the rows there are."""
+
+
+class ResultLimitError(LimitError):
+    """The answer was cut at the result limit; a narrower query can be complete."""
+
+
+# Also recognised inside the text of a Warning header, however it is spelled.
+_LIMIT_WARNINGS = ("NumberOfResultsLimit", "BytesScannedLimit")
+
+
+def _letters(text: str) -> str:
+    return "".join(c for c in text.lower() if c.isalpha())
+
+
+def _limit_name(key: str) -> str:
+    name = key.removesuffix("Warning")
+    return name[:1].upper() + name[1:]
+
+
+def _text_limits(text: str) -> list[str]:
+    """Limit warnings named in plain text, such as a Warning header."""
+    words = (word.strip(".,;:") for word in text.replace('"', " ").split())
+    return [
+        *(name for name in _LIMIT_WARNINGS if _letters(name) in _letters(text)),
+        *(
+            _limit_name(word)
+            for word in words
+            if word.endswith("Warning") and "limit" in word.lower()
+        ),
+    ]
+
+
+def _warning_limits(warning: object) -> list[str]:
+    """Limit warnings in a response line, told by their keys, not their messages."""
+    if isinstance(warning, list):
+        return [name for item in warning for name in _warning_limits(item)]
+    if isinstance(warning, dict):
+        return [_limit_name(key) for key in warning if "limit" in key.lower()]
+    return _text_limits(str(warning))
+
+
 def _parse_retry_after(value: str | None) -> float | None:
     """Parse a Retry-After header value in the integer-seconds form.
 
@@ -69,9 +112,15 @@ class DataPrimeClient:
         self,
         api_key: str,
         url: str,
+        fail_on_limit_warnings: bool = False,
         timeout: float = 60.0,
         transport: httpx.BaseTransport | None = None,
     ) -> None:
+        """`fail_on_limit_warnings` is for callers that store what they read.
+
+        Live views leave it off and show the partial answer.
+        """
+        self._fail_on_limit_warnings = fail_on_limit_warnings
         self._configured = bool(api_key.strip())
         self._url = url
         self._last_request_at: float | None = None
@@ -160,6 +209,11 @@ class DataPrimeClient:
         }
         resp = self._post_with_retry(body)
         rows: list[dict] = []
+        limits = [
+            name
+            for header in resp.headers.get_list("warning")
+            for name in _text_limits(header)
+        ]
         for line in resp.text.splitlines():
             line = line.strip()
             if not line:
@@ -171,6 +225,9 @@ class DataPrimeClient:
                         f"query error after {len(rows)} parsed rows: "
                         f"{json.dumps(obj['error'])[:500]}"
                     )
+                for key in ("warning", "warnings"):
+                    if obj.get(key):
+                        limits.extend(_warning_limits(obj[key]))
                 for result in obj.get("result", {}).get("results", []):
                     user_data = result.get("userData", "")
                     if user_data:
@@ -184,4 +241,17 @@ class DataPrimeClient:
                     f"failed to parse DataPrime response line after {len(rows)} "
                     f"parsed rows: {exc}"
                 ) from exc
+        self._check_limit_warnings(limits)
         return rows
+
+    def _check_limit_warnings(self, limits: list[str]) -> None:
+        hit = sorted({name[:100] for name in limits})
+        if not hit:
+            return
+        # Names only: the message can end up in rollup_runs.error.
+        message = f"DataPrime returned partial results ({', '.join(hit)} warning)"
+        if not self._fail_on_limit_warnings:
+            log.warning(message)
+            return
+        error = ResultLimitError if hit == ["NumberOfResultsLimit"] else LimitError
+        raise error(message)
