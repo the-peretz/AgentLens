@@ -1,3 +1,5 @@
+import datetime as dt
+
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
@@ -42,11 +44,18 @@ def coverage(
     cache: TTLCache = Depends(get_cache),
 ) -> dict:
     settings = get_settings()
+    # Summing every record is slow. The key holds all that changes the answer,
+    # including both roles (they see different records) and today's date.
+    native = cache.get_or_set(
+        ("native", viewer.is_admin, viewer.is_security, dates.from_, dates.to, dt.date.today()),
+        60,
+        lambda: native_activity(
+            db, dates.from_, dates.to, admin=viewer.is_admin, security=viewer.is_security
+        ),
+    )
     return {
         "receiver_enabled": bool(settings.otlp_bearer_token.strip())
         and not settings.agentlens_demo,
         "custom_signals": telemetry(db, viewer, cache),
-        "native": native_activity(
-            db, dates.from_, dates.to, admin=viewer.is_admin, security=viewer.is_security
-        ),
+        "native": native,
     }

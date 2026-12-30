@@ -17,8 +17,14 @@ def _has_tickets(db: Session) -> bool:
         if pr_keys(title, branch, allow=allow):
             return True
     session = m.SessionSummary
-    branches = select(session.branch).where(
-        session.started_at.is_not(None), session.branch.contains("-")
+    # Only a branch holding something shaped like a key can match; teams reuse branches.
+    branches = (
+        select(session.branch)
+        .where(
+            session.started_at.is_not(None),
+            session.branch.regexp_match("[A-Za-z][A-Za-z0-9]{1,9}-[0-9]"),
+        )
+        .distinct()
     )
     return any(
         extract_keys(branch, kind="branch", allow=allow)

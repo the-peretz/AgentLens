@@ -61,7 +61,7 @@ Records need a valid event timestamp within the retention window and no more tha
 
 ## Verify the data
 
-Run a normal Claude task, allow the exporter to flush, then open **Telemetry Coverage** in AgentLens and choose a date range including today. Confirm that each enabled signal arrived. Use **Refresh data** for an immediate check. Latest activity shows the most recent retained event, while the counts and measurements use the selected UTC dates.
+Run a normal Claude task, allow the exporter to flush, then open **Telemetry Coverage** in AgentLens and choose a date range including today. Confirm that each enabled signal arrived. Counts are cached for up to a minute, so wait that long before using **Refresh data** again. Latest activity shows the most recent retained event, while the counts and measurements use the selected UTC dates.
 
 ![Example coverage for a team sending all three signals](images/telemetry-coverage.png)
 
