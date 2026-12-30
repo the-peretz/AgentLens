@@ -4,7 +4,7 @@ from collections import defaultdict
 from collections.abc import Iterable
 from typing import NamedTuple
 
-from sqlalchemy import and_, any_, func, or_, select
+from sqlalchemy import DateTime, String, and_, any_, column, func, or_, select, values
 from sqlalchemy.orm import Session
 
 from app.models import ClaudePullRequest, SessionActivity, SessionModelUsage, SessionSummary
@@ -23,7 +23,28 @@ def _chunks(ids: list[str]) -> Iterable[list[str]]:
         yield ids[i : i + _IN_CHUNK]
 
 
-def started_key(s: SessionSummary) -> tuple[bool, dt.datetime, str]:
+class SessionRow(NamedTuple):
+    """The session columns that PR and ticket reports read.
+
+    Reports cover every session in a long range, so whole ORM objects are too big.
+    """
+
+    session_id: str
+    user_email: str
+    repo: str
+    branch: str
+    model: str
+    started_at: dt.datetime | None
+    ended_at: dt.datetime | None
+    prompts: int
+    tool_calls: int
+    api_errors: int
+
+
+SESSION_FIELDS = tuple(getattr(SessionSummary, name) for name in SessionRow._fields)
+
+
+def started_key(s: SessionRow) -> tuple[bool, dt.datetime, str]:
     return (s.started_at is None, s.started_at or dt.datetime.min, s.session_id)
 
 
@@ -36,60 +57,80 @@ def _uses_branch_rule(pr: ClaudePullRequest) -> bool:
     return bool(branch) and branch.lower() not in TRUNK_BRANCHES
 
 
-def behind_many(db: Session, prs: list[ClaudePullRequest]) -> dict[str, list[SessionSummary]]:
-    """`sessions_behind` for many PRs with a constant number of queries.
+def behind_many(db: Session, prs: list[ClaudePullRequest]) -> dict[str, list[SessionRow]]:
+    """`sessions_behind` for many PRs with a constant number of queries per chunk.
 
-    Loads the creating sessions by id, plus, for PRs on a real branch, every
-    session of the involved users inside the overall time window; the exact
-    per-PR rule (repo, branch, 30-day window) is then applied in Python.
+    Loads the creating sessions by id, plus, for PRs on a real branch, the
+    sessions that PostgreSQL matches to each PR on person, repo, branch and the
+    30-day window. Sessions that match no PR never leave the database.
     """
     if not prs:
         return {}
 
+    loaded: dict[str, SessionRow] = {}  # one object per session, shared between PRs
+
+    def keep(values_: Iterable) -> SessionRow:
+        row = SessionRow(*values_)
+        return loaded.setdefault(row.session_id, row)
+
     creator_ids = sorted({pr.session_id for pr in prs})
-    creators: dict[str, SessionSummary] = {}
     for chunk in _chunks(creator_ids):
-        stmt = select(SessionSummary).where(SessionSummary.session_id.in_(chunk))
-        for s in db.execute(stmt).scalars():
-            creators[s.session_id] = s
+        for row in db.execute(select(*SESSION_FIELDS).where(SessionSummary.session_id.in_(chunk))):
+            keep(row)
 
+    found: dict[str, dict[str, SessionRow]] = {
+        pr.pr_url: {pr.session_id: loaded[pr.session_id]} if pr.session_id in loaded else {}
+        for pr in prs
+    }
     branch_prs = [pr for pr in prs if _uses_branch_rule(pr)]
-    by_user: dict[str, list[SessionSummary]] = defaultdict(list)
-    if branch_prs:
-        emails = sorted({pr.user_email.lower() for pr in branch_prs})
-        lo = min(pr.created_at for pr in branch_prs) - SESSION_WINDOW
-        hi = max(pr.created_at for pr in branch_prs) + SESSION_WINDOW
-        for chunk in _chunks(emails):
-            stmt = select(SessionSummary).where(
-                func.lower(SessionSummary.user_email).in_(chunk),
-                SessionSummary.started_at >= lo,
-                SessionSummary.started_at <= hi,
+    for i in range(0, len(branch_prs), _IN_CHUNK):
+        wanted = [
+            (
+                pr.pr_url,
+                pr.user_email.lower(),
+                pr.repo.lower(),
+                _head_branch(pr),
+                pr.created_at - SESSION_WINDOW,
+                pr.created_at + SESSION_WINDOW,
             )
-            for s in db.execute(stmt).scalars():
-                by_user[s.user_email.lower()].append(s)
+            for pr in branch_prs[i : i + _IN_CHUNK]
+        ]
+        targets = values(
+            column("pr_url", String),
+            column("email", String),
+            column("repo", String),
+            column("branch", String),
+            column("lo", DateTime),
+            column("hi", DateTime),
+            name="targets",
+        ).data(wanted)
+        stmt = (
+            select(targets.c.pr_url, *SESSION_FIELDS)
+            .select_from(targets)
+            .join(
+                SessionSummary,
+                and_(
+                    func.lower(SessionSummary.user_email) == targets.c.email,
+                    func.lower(SessionSummary.repo) == targets.c.repo,
+                    SessionSummary.branch == targets.c.branch,
+                    SessionSummary.started_at >= targets.c.lo,
+                    SessionSummary.started_at <= targets.c.hi,
+                ),
+            )
+            # The overall bounds let an index on started_at narrow the scan.
+            .where(
+                SessionSummary.started_at >= min(w[4] for w in wanted),
+                SessionSummary.started_at <= max(w[5] for w in wanted),
+            )
+        )
+        for pr_url, *row in db.execute(stmt):
+            session = keep(row)
+            found[pr_url][session.session_id] = session
 
-    out: dict[str, list[SessionSummary]] = {}
-    for pr in prs:
-        found: dict[str, SessionSummary] = {}
-        creator = creators.get(pr.session_id)
-        if creator is not None:
-            found[creator.session_id] = creator
-        if _uses_branch_rule(pr):
-            branch, repo = _head_branch(pr), pr.repo.lower()
-            lo, hi = pr.created_at - SESSION_WINDOW, pr.created_at + SESSION_WINDOW
-            for s in by_user.get(pr.user_email.lower(), []):
-                if (
-                    s.repo.lower() == repo
-                    and s.branch == branch
-                    and s.started_at is not None
-                    and lo <= s.started_at <= hi
-                ):
-                    found.setdefault(s.session_id, s)
-        out[pr.pr_url] = sorted(found.values(), key=started_key)
-    return out
+    return {url: sorted(rows.values(), key=started_key) for url, rows in found.items()}
 
 
-def sessions_behind(db: Session, pr: ClaudePullRequest) -> list[SessionSummary]:
+def sessions_behind(db: Session, pr: ClaudePullRequest) -> list[SessionRow]:
     """The sessions whose work produced this PR, ordered by `started_at`.
 
     The creating session always counts. For a real feature branch, so do the
@@ -166,7 +207,7 @@ def session_cost(models: dict[str, list[ModelUsage]], session_id: str) -> float:
 
 
 def aggregate_models(
-    sessions: Iterable[SessionSummary], models: dict[str, list[ModelUsage]]
+    sessions: Iterable[SessionRow], models: dict[str, list[ModelUsage]]
 ) -> tuple[list[dict], float, int, int]:
     """Model rows, total cost, input and output tokens over `sessions`.
 
@@ -189,7 +230,7 @@ def aggregate_models(
     return rows, float(sum(costs[n] for n in ordered)), input_tokens, output_tokens
 
 
-def _display_repo(pr: ClaudePullRequest, sessions: list[SessionSummary]) -> str:
+def _display_repo(pr: ClaudePullRequest, sessions: list[SessionRow]) -> str:
     """The PR's repo in the spelling its own sessions use, when one matches.
 
     `claude.pr.repo` carries GitHub's canonical casing, while the repo pages key
@@ -212,7 +253,7 @@ def _display_repo(pr: ClaudePullRequest, sessions: list[SessionSummary]) -> str:
 
 def _pr_row(
     pr: ClaudePullRequest,
-    sessions: list[SessionSummary],
+    sessions: list[SessionRow],
     models: dict[str, list[ModelUsage]],
     activity: dict[str, Activity],
     allow: frozenset[str] | None,
@@ -279,7 +320,7 @@ def list_prs(
     prs = list(db.execute(select(ClaudePullRequest).where(*conditions)).scalars())
 
     behind = behind_many(db, prs)
-    distinct: dict[str, SessionSummary] = {}
+    distinct: dict[str, SessionRow] = {}
     for sessions in behind.values():
         for s in sessions:
             distinct.setdefault(s.session_id, s)
