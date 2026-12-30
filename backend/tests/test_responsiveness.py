@@ -16,6 +16,7 @@ from mcp.server.auth.provider import AccessToken
 from psycopg import errors
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DataError, OperationalError, ProgrammingError
+from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.auth import STATIC_CLIENT_ID
@@ -195,6 +196,85 @@ def test_concurrent_telemetry_queries_stay_paced(monkeypatch):
         for pending in [pool.submit(query), pool.submit(query)]:
             pending.result(10)
     assert len(pauses) == 1
+
+
+def meet(barrier):
+    """Line two uploads up. One that has to wait its turn never arrives, so give up."""
+    try:
+        barrier.wait(1)
+    except threading.BrokenBarrierError:
+        pass
+
+
+def upload_rosters_together(client, *uploads):
+    def upload(members, data):
+        rows = "".join(f"Member,{email},user,active,Standard\n" for email in members)
+        return client.post(
+            "/api/ingest/seats",
+            headers={"Authorization": f"Bearer {INGEST_TOKEN}"},
+            files={"file": ("members.csv", "Name,Email,Role,Status,Seat Tier\n" + rows)},
+            data={"commit": "true", **data},
+        )
+
+    with ThreadPoolExecutor(2) as pool:
+        pending = [pool.submit(upload, *args) for args in uploads]
+        return [item.result(30) for item in pending]
+
+
+@pytest.fixture
+def empty_rosters(database):
+    def clear():
+        with database.begin() as conn:
+            for table in ("member_snapshots", "org_members", "claude_orgs"):
+                conn.execute(text(f"DELETE FROM {table}"))
+
+    clear()
+    yield
+    clear()
+
+
+def test_parallel_uploads_of_shared_members_both_succeed(client, empty_rosters, monkeypatch):
+    barrier = threading.Barrier(2)
+    flush = Session.flush
+    met = set()
+
+    def flush_then_meet(session, *args, **kwargs):
+        wrote = bool(session.new or session.dirty)
+        flush(session, *args, **kwargs)
+        # Pause each upload once, while it holds the first rows that it wrote.
+        if wrote and session not in met:
+            met.add(session)
+            meet(barrier)
+
+    monkeypatch.setattr(Session, "flush", flush_then_meet)
+    members = [f"member{n:03}@example.org" for n in range(400)]
+    responses = upload_rosters_together(
+        client,
+        (members, {"org_name": "Example One"}),
+        (members[::-1], {"org_name": "Example Two"}),
+    )
+    assert [response.status_code for response in responses] == [200, 200]
+
+
+def test_parallel_uploads_can_register_the_same_organisation(client, empty_rosters, monkeypatch):
+    from app.models import ClaudeOrg
+
+    barrier = threading.Barrier(2)
+    get = Session.get
+
+    def get_then_meet(session, entity, *args, **kwargs):
+        row = get(session, entity, *args, **kwargs)
+        if entity is ClaudeOrg:
+            meet(barrier)
+        return row
+
+    monkeypatch.setattr(Session, "get", get_then_meet)
+    upload = (
+        ["member@example.org"],
+        {"org_name": "Example", "org_uuid": "00000000-0000-4000-8000-000000000001"},
+    )
+    responses = upload_rosters_together(client, upload, upload)
+    assert [response.status_code for response in responses] == [200, 200]
 
 
 OTLP_TOKEN = "test-native"
