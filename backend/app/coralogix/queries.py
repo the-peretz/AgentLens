@@ -311,6 +311,26 @@ def q_session_errors() -> str:
     return _session_agg("api.error", "count() as api_errors")
 
 
+def q_session_activity() -> str:
+    """Everything the live session list counts, in one query instead of six.
+
+    One row per (session, operation, model): `events` is the span count, the
+    sums are only meaningful for api.request and `last_ts` for session.stop.
+    """
+    return f"""source spans
+| filter {APP} && ($l.operationName == 'session.stop'
+    || $l.operationName == 'api.request'
+    || $l.operationName == 'tool.result'
+    || $l.operationName == 'user.prompt'
+    || $l.operationName == 'api.error')
+| groupby {SESSION} as session_id, $l.operationName as op, $d.tags['claude.model'] as model
+  aggregate count() as events,
+    sum($d.tags['claude.api.cost_usd']:number) as cost_usd,
+    sum($d.tags['claude.api.input_tokens']:number) as input_tokens,
+    sum($d.tags['claude.api.output_tokens']:number) as output_tokens,
+    max($m.timestamp) as last_ts"""
+
+
 def q_tool_results() -> str:
     return f"""source spans
 | filter {APP} && $l.operationName == 'tool.result'
