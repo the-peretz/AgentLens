@@ -7,6 +7,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from typing import cast
 
+import anyio
 from cryptography.fernet import Fernet
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
@@ -61,6 +62,11 @@ _upstream_factory: Callable[[Settings], OIDCUpstream] = _default_upstream_factor
 log = logging.getLogger(__name__)
 
 _DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+# Tool bodies block (database, HTTP, retry sleeps), so they run on worker threads.
+# Their own limit, below the database pool (15 connections), leaves threads and
+# connections for the web app. Further calls wait for a free slot.
+_TOOL_THREADS = anyio.CapacityLimiter(8)
 
 
 def _caller_is_admin() -> bool:
@@ -127,14 +133,17 @@ def _parse_range(from_date: str, to_date: str) -> tuple[dt.date, dt.date]:
 
 
 def _guard_unexpected_errors[**P, T: dict](
-    fn: Callable[P, Awaitable[T]],
+    fn: Callable[P, T],
 ) -> Callable[P, Awaitable[T]]:
-    """Stop unexpected exceptions from leaking SQL/schema/host details."""
+    """Run a tool off the event loop without leaking SQL/schema/host details."""
 
     @functools.wraps(fn)
     async def wrapper(*args: P.args, **kwargs: P.kwargs) -> T:
         try:
-            result = await fn(*args, **kwargs)
+            # The thread inherits this context, including the caller's access token.
+            result = await anyio.to_thread.run_sync(
+                functools.partial(fn, *args, **kwargs), limiter=_TOOL_THREADS
+            )
         except (ToolInputError, QueryRejected):
             raise
         except Exception:
@@ -231,7 +240,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def query_usage(from_date: str, to_date: str, group_by: str = "model") -> dict:
+    def query_usage(from_date: str, to_date: str, group_by: str = "model") -> dict:
         """Daily cost and token usage, grouped by model or by user.
 
         Dates are YYYY-MM-DD (inclusive). `group_by` is "model" or "user".
@@ -247,7 +256,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def get_user_activity(email: str, from_date: str, to_date: str) -> dict:
+    def get_user_activity(email: str, from_date: str, to_date: str) -> dict:
         """Per-user activity totals, daily breakdown, top repos, skills and impact.
 
         Dates are YYYY-MM-DD (inclusive). Returns {"totals": {...cost_usd in
@@ -264,7 +273,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def list_sessions(
+    def list_sessions(
         from_date: str,
         to_date: str,
         user: str | None = None,
@@ -293,7 +302,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def top_skills(from_date: str, to_date: str) -> dict:
+    def top_skills(from_date: str, to_date: str) -> dict:
         """Skill (slash-command/tool) invocation counts in a date range.
 
         Dates are YYYY-MM-DD (inclusive). Returns {"skills": [{skill_name,
@@ -308,7 +317,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def top_repos(from_date: str, to_date: str) -> dict:
+    def top_repos(from_date: str, to_date: str) -> dict:
         """Per-repo session, read and edit counts in a date range.
 
         Dates are YYYY-MM-DD (inclusive). Returns {"repos": [{repo, sessions,
@@ -321,7 +330,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def seat_adoption(days: int = 30, month: str | None = None) -> dict:
+    def seat_adoption(days: int = 30, month: str | None = None) -> dict:
         """Seat adoption summary: total/active/inactive seats and adoption rate,
         covering both the CLI and Claude Desktop.
 
@@ -361,7 +370,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def multi_seat_report(
+    def multi_seat_report(
         idle_days: int | None = None, low_share_pct: float | None = None
     ) -> dict:
         """Report multi-seat usage and removable second seats.
@@ -384,7 +393,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def extra_usage_report(
+    def extra_usage_report(
         days: int | None = None, org: str | None = None, month: str | None = None
     ) -> dict:
         """Per-user shared-budget overage ("extra usage") for one snapshot
@@ -453,7 +462,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def extra_usage_months() -> dict:
+    def extra_usage_months() -> dict:
         """Every calendar month with extra-usage data, oldest first.
 
         Returns {"months": [{"month": "YYYY-MM", "is_partial",
@@ -473,7 +482,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def get_findings(from_date: str, to_date: str) -> dict:
+    def get_findings(from_date: str, to_date: str) -> dict:
         """Computed findings: problems detected in the fleet telemetry.
 
         Dates are YYYY-MM-DD (inclusive). Runs the same stateless rules
@@ -497,7 +506,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def list_pull_requests(
+    def list_pull_requests(
         from_date: str,
         to_date: str,
         user: str | None = None,
@@ -536,7 +545,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def list_tickets(
+    def list_tickets(
         from_date: str,
         to_date: str,
         user: str | None = None,
@@ -577,7 +586,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def get_ticket(key: str) -> dict:
+    def get_ticket(key: str) -> dict:
         """One Jira ticket in full: its PRs, sessions, people and cost.
 
         `key` is a Jira key such as DEMO-123 (case-insensitive). Returns {key,
@@ -607,7 +616,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def get_subagents(
+    def get_subagents(
         from_date: str,
         to_date: str,
         subagent_type: str | None = None,
@@ -649,7 +658,7 @@ def build_mcp_server(settings: Settings) -> tuple[MCPServer, OIDCUpstream | None
 
     @server.tool()
     @_guard_unexpected_errors
-    async def run_dataprime_query(
+    def run_dataprime_query(
         query: str, from_date: str | None = None, to_date: str | None = None
     ) -> dict:
         """Run a read-only, ad-hoc DataPrime query against Coralogix.

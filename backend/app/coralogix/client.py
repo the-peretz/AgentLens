@@ -2,6 +2,7 @@ import datetime as dt
 import json
 import logging
 import random
+import threading
 import time
 
 import httpx
@@ -75,6 +76,7 @@ class DataPrimeClient:
         self._configured = bool(api_key.strip())
         self._url = url
         self._last_request_at: float | None = None
+        self._pace_lock = threading.Lock()
         self._http = httpx.Client(
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=timeout,
@@ -107,7 +109,9 @@ class DataPrimeClient:
         invalid only burns quota and delays surfacing the real error to the
         caller.
         """
-        self._pace()
+        with self._pace_lock:  # Concurrent callers take turns to start.
+            self._pace()
+            self._last_request_at = time.monotonic()
         last_resp: httpx.Response | None = None
         for attempt in range(1, MAX_ATTEMPTS + 1):
             try:

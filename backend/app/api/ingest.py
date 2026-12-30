@@ -26,7 +26,7 @@ class BudgetSnapshotRequest(BaseModel):
 
 
 @router.post("/seats")
-async def upload_seats(
+def upload_seats(
     file: UploadFile,
     org_name: str = Form(),
     org_uuid: str | None = Form(default=None),
@@ -35,7 +35,7 @@ async def upload_seats(
 ) -> dict:
     if not org_name.strip():
         raise HTTPException(422, "org_name must not be empty")
-    text = (await file.read()).decode("utf-8-sig")
+    text = file.file.read().decode("utf-8-sig")
     try:
         rows = parse_members_csv(text)
     except SeatCsvError as exc:
@@ -53,7 +53,7 @@ async def upload_seats(
 
 
 @router.post("/extra-usage")
-async def upload_extra_usage(
+def upload_extra_usage(
     file: UploadFile,
     org_name: str = Form(),
     window_days: int | None = Form(default=None),
@@ -67,7 +67,7 @@ async def upload_extra_usage(
         raise HTTPException(422, str(exc)) from exc
     if not org_name.strip():
         raise HTTPException(422, "org_name must not be empty")
-    text = (await file.read()).decode("utf-8-sig")
+    text = file.file.read().decode("utf-8-sig")
     try:
         rows = parse_extra_usage_csv(text)
     except ExtraUsageCsvError as exc:

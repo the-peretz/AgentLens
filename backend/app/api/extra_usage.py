@@ -73,7 +73,7 @@ def orgs(db: Session = Depends(get_db)) -> dict:
 
 
 @router.post("/upload")
-async def upload(
+def upload(
     file: UploadFile,
     org_name: str = Form(),
     window_days: int | None = Form(default=None),
@@ -87,7 +87,7 @@ async def upload(
         raise HTTPException(422, str(exc)) from exc
     if not org_name.strip():
         raise HTTPException(422, "org_name must not be empty")
-    text = (await file.read()).decode("utf-8-sig")
+    text = file.file.read().decode("utf-8-sig")
     try:
         rows = parse_extra_usage_csv(text)
     except ExtraUsageCsvError as exc:
