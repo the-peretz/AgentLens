@@ -52,7 +52,9 @@ agentlens-background configure --days 30 \
 agentlens-background run
 ```
 
-Open `~/.config/agentlens/report.html` or load `report.json` from the same directory into **Personal usage**. Both reports are private to your OS account. Each successful scan replaces the reports with a fresh snapshot for 1–90 UTC days. If there is no usage or a complete record is malformed, check the last successful report's modification time. The collector skips empty sessions and defers incomplete final JSON lines until the next scan.
+Open `~/.config/agentlens/report.html` or load `report.json` from the same directory into **Personal usage**. Both reports are private to your OS account. Each successful scan replaces the reports with a fresh snapshot for 1–90 UTC days. The collector ignores files last modified before that period, skips empty sessions and defers incomplete final JSON lines until the next scan.
+
+A scheduled run skips records and files it cannot read, saves and uploads the rest, and prints how many it skipped. Totals can be low by what was skipped. The affected file names and counts are in `~/.config/agentlens/skipped.txt`, readable only by you. The next run without problems removes it. If a run finds no usage, it fails and keeps the previous report, so check that report's modification time. `agentlens-collector` still stops at the first unreadable record.
 
 To refresh hourly, use `crontab -e` under your own account. Append this line using the absolute path printed by `command -v agentlens-background` after installation. No daemon or privileged account is needed.
 
@@ -66,4 +68,4 @@ Local collection stays offline by default. To share a snapshot with your own acc
 
 Each paired run sends the same daily aggregates as `report.json` over HTTPS, including UTC date, provider, record count and input/output token counts. Model names are hidden. Anyone with database access could read these totals. Uploads replace the previous snapshot. If upload fails, local reports are still saved and the next run sends a new snapshot.
 
-Remove the cron entry to stop automatic runs. Select the matching device on **Personal usage** and revoke pairing to delete only its server snapshot and disable its token. Run `configure` again without `--team` to continue offline, or delete `collector.json`, `report.html`, `report.json` and `collector.lock` from `~/.config/agentlens/` to remove local state.
+Remove the cron entry to stop automatic runs. Select the matching device on **Personal usage** and revoke pairing to delete only its server snapshot and disable its token. Run `configure` again without `--team` to continue offline, or delete `collector.json`, `report.html`, `report.json`, `skipped.txt` and `collector.lock` from `~/.config/agentlens/` to remove local state.
