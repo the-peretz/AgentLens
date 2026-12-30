@@ -8,7 +8,8 @@ from app.models import MemberSnapshot, OrgMember
 from app.seats.parser import CANONICAL_COLUMNS, canonical
 from app.seats.teams import all_current_teams, representative
 
-ROSTER_IMPORT_LOCK = 473180252
+# Advisory lock key. Retention cleanup and rollups use the neighbouring keys.
+ROSTER_IMPORT_LOCK = 473180253
 
 
 def lock_roster_imports(db: Session) -> None:
