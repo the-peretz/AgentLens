@@ -47,6 +47,12 @@ def overview_stats(
     month_start = today.replace(day=1)
     prev_month_end = month_start - dt.timedelta(days=1)
     prev_month_start = prev_month_end.replace(day=1)
+    # Compare like with like: as many days of the previous month as have completed
+    # in this one (today has no rollup yet). No completed day leaves it empty.
+    days_completed = (min(until, today - dt.timedelta(days=1)) - month_start).days + 1
+    prev_month_end = min(
+        prev_month_end, prev_month_start + dt.timedelta(days=days_completed - 1)
+    )
 
     def active_since(d: dt.date) -> int:
         return db.execute(

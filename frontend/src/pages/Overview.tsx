@@ -1,6 +1,6 @@
 import { TelemetryLink } from "../components/TelemetryLink";
 import { useTelemetry } from "../lib/telemetry";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import { ApiError } from "../api/client";
 import { useGroups, useOverview, useOverviewToday, useTelemetryCoverage } from "../api/hooks";
 import type { OverviewResponse, TopModel, TopSkill } from "../api/types";
@@ -19,17 +19,17 @@ import { NativeActivity } from "../components/NativeActivity";
 import { DashboardViews } from "../components/DashboardViews";
 import { storageKey } from "../lib/dashboardViews";
 import { GroupFilter } from "../components/GroupFilter";
-import { useDateRange } from "../lib/useDateRange";
+import { presetRange, useDateRange } from "../lib/useDateRange";
 import { useGroupFilter } from "../lib/useGroupFilter";
 import { usePageTitle } from "../lib/usePageHeader";
 import { useViewer } from "../lib/viewer";
 import { fmtUsd, fmtPct, fmtRelative, fmtTokens } from "../lib/format";
 
-function daySpan(from: string, to: string): number {
-  const fromMs = new Date(`${from}T00:00:00Z`).getTime();
-  const toMs = new Date(`${to}T00:00:00Z`).getTime();
-  const days = Math.round((toMs - fromMs) / 86_400_000);
-  return Math.max(1, days);
+/** Days in the range, both ends included, that have completed (UTC). */
+function completedDays(from: string, to: string): number {
+  const yesterday = presetRange(1).from;
+  const last = to < yesterday ? to : yesterday;
+  return Math.max(0, (Date.parse(last) - Date.parse(from)) / 86_400_000 + 1);
 }
 
 export function Overview() {
@@ -48,9 +48,10 @@ export function Overview() {
   const { isAdmin, demo } = viewer;
   const key = storageKey(viewer);
   const range = useDateRange();
+  const location = useLocation();
   const coverage = useTelemetryCoverage(range);
   const data = coverage.data;
-  const days = daySpan(range.from, range.to);
+  const days = completedDays(range.from, range.to);
   const { group } = useGroupFilter();
   const groups = useGroups();
 
@@ -255,7 +256,7 @@ export function Overview() {
             {models && <Card
               title="Top models"
               actions={
-                supports("/usage") && <Link to="/usage" className="text-[11.5px] text-accent">
+                supports("/usage") && <Link to={{ pathname: "/usage", search: location.search }} className="text-[11.5px] text-accent">
                   View usage →
                 </Link>
               }
@@ -278,7 +279,7 @@ export function Overview() {
             {skills && <Card
               title="Top skills"
               actions={
-                <Link to="/skills" className="text-[11.5px] text-accent">
+                <Link to={{ pathname: "/skills", search: location.search }} className="text-[11.5px] text-accent">
                   All skills →
                 </Link>
               }
@@ -357,14 +358,14 @@ function OverviewKpiRow({
           delta={
             showCostDelta
               ? {
-                  value: `${fmtPct(Math.abs(costDelta))} vs prev month (${fmtUsd(kpis.cost_prev_month)})`,
+                  value: `${fmtPct(Math.abs(costDelta))} vs same days last month (${fmtUsd(kpis.cost_prev_month)})`,
                   direction: costRose ? "up" : "down",
                   good: !costRose,
                 }
               : undefined
           }
           sub={
-            hasMtdData ? "no prior-month data" : "no rollup data yet this month"
+            hasMtdData ? "no data for the same days last month" : "no rollup data yet this month"
           }
         />
       )}
@@ -406,13 +407,14 @@ function TopModelsList({
   models: TopModel[];
   isAdmin: boolean;
 }) {
+  const { search } = useLocation();
   const maxCost = isAdmin ? Math.max(...models.map((m) => m.cost_usd), 1) : 1;
   return (
     <div className="flex flex-col">
       {models.map((m, i) => (
         <TelemetryLink
           key={m.model}
-          to="/usage"
+          to={{ pathname: "/usage", search }}
           className={
             isAdmin
               ? "grid grid-cols-[170px_1fr_90px_70px] items-center gap-3 rounded-[7px] px-1.5 py-2 text-[12px] hover:bg-card-alt"
@@ -443,13 +445,14 @@ function TopModelsList({
 }
 
 function TopSkillsList({ skills }: { skills: TopSkill[] }) {
+  const { search } = useLocation();
   const maxInvocations = Math.max(...skills.map((s) => s.invocations), 1);
   return (
     <div className="flex flex-col">
       {skills.map((s, i) => (
         <Link
           key={s.skill_name}
-          to={`/skills/${encodeURIComponent(s.skill_name)}`}
+          to={{ pathname: `/skills/${encodeURIComponent(s.skill_name)}`, search }}
           className="grid grid-cols-[22px_1fr_1fr_80px] items-center gap-3 rounded-[7px] px-1.5 py-2 text-[12px] hover:bg-card-alt"
         >
           <span className="text-[11px] text-faint">{i + 1}</span>

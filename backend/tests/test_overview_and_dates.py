@@ -13,6 +13,42 @@ from test_dashboard import browser, demo, page  # noqa: F401 (shared fixtures)
 from app import models as m
 
 
+@pytest.mark.parametrize(
+    ("today", "until", "current", "previous"),
+    [
+        ((2001, 4, 1), (2001, 4, 1), 0, 0),
+        ((2001, 4, 5), (2001, 4, 5), 400, 400),
+        ((2001, 4, 30), (2001, 4, 30), 2900, 2900),
+        ((2001, 4, 20), (2001, 4, 10), 1000, 1000),
+        ((2001, 4, 20), (2001, 3, 10), 0, 0),
+        # February is shorter than the part of March that has completed.
+        ((2001, 3, 31), (2001, 3, 31), 3000, 2800),
+    ],
+)
+def test_previous_month_covers_the_same_days(
+    database, monkeypatch, today, until, current, previous
+):
+    from app.services import overview
+
+    today, until = dt.date(*today), dt.date(*until)
+
+    class Today(dt.date):
+        @classmethod
+        def today(cls):
+            return today
+
+    monkeypatch.setattr(overview, "dt", SimpleNamespace(date=Today, timedelta=dt.timedelta))
+    with Session(database) as db:
+        day = dt.date(2001, 1, 1)
+        while day < today:
+            db.add(m.DailyUserStats(date=day, user_email="steady@example.org", cost_usd=100))
+            day += dt.timedelta(days=1)
+        db.flush()
+        kpis = overview.overview_stats(db, since=until, until=until)["kpis"]
+        db.rollback()
+    assert (kpis["cost_mtd"], kpis["cost_prev_month"]) == (current, previous)
+
+
 def utc_today():
     return dt.datetime.now(dt.UTC).date()
 
@@ -24,6 +60,48 @@ def patch_json(page, demo, pattern, change):  # noqa: F811
         route.fulfill(json=data)
 
     page.route(pattern, serve)
+
+
+def test_cost_comparison_is_labelled_as_the_same_days(page, demo):  # noqa: F811
+    month = utc_today().replace(day=1).isoformat()
+    patch_json(page, demo, "**/api/overview?*", lambda data: data["kpis"].update(
+        cost_mtd=800, cost_prev_month=400, cost_mtd_month=month
+    ))
+    page.goto("http://localhost/")
+    expect(page.get_by_text("vs same days last month ($400.00)")).to_be_visible()
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "total", "average"),
+    [
+        (2, 1, 68, 34),  # two completed days
+        (7, 0, 70, 10),  # the 7-day preset: today has not completed
+        (3, 3, 12, 12),  # a single day
+    ],
+)
+def test_daily_average_counts_completed_days(page, demo, first, last, total, average):  # noqa: F811
+    patch_json(page, demo, "**/api/overview?*",
+               lambda data: data["kpis"].update(total_sessions=total))
+    start, end = (utc_today() - dt.timedelta(days=n) for n in (first, last))
+    page.goto(f"http://localhost/?from={start}&to={end}")
+    expect(page.get_by_text(f"{average} / day avg", exact=True)).to_be_visible()
+
+
+def test_overview_links_keep_the_selected_dates(page):  # noqa: F811
+    end = utc_today() - dt.timedelta(days=1)
+    query = f"?from={end - dt.timedelta(days=6)}&to={end}"
+    page.goto("http://localhost/" + query)
+    main = page.locator("main")
+    for name in ("View usage →", "All skills →"):
+        expect(main.get_by_role("link", name=name)).to_have_attribute(
+            "href", re.compile(re.escape(query) + "$")
+        )
+    model = main.locator('a[href^="/usage"]').filter(has=page.locator("span.font-mono"))
+    expect(model.first).to_have_attribute("href", "/usage" + query)
+    skill = main.locator('a[href^="/skills/"]').first
+    expect(skill).to_have_attribute("href", re.compile(r"^/skills/[^?]+" + re.escape(query)))
+    skill.click()
+    expect(page).to_have_url(re.compile(r"/skills/[^?]+" + re.escape(query) + "$"))
 
 
 @pytest.mark.parametrize(
