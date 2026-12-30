@@ -49,6 +49,49 @@ def test_previous_month_covers_the_same_days(
     assert (kpis["cost_mtd"], kpis["cost_prev_month"]) == (current, previous)
 
 
+@pytest.mark.parametrize(
+    ("quiet_day_recorded", "group", "current", "previous"),
+    [
+        # Yesterday (3 April) is not rolled up yet: compare 1-2 April.
+        (False, None, 200, 200),
+        # 3 April was rolled up and had no usage: it counts as a day.
+        (True, None, 200, 300),
+        # A group with no recent rows still compares the company's rolled-up days.
+        (False, {"early@example.org"}, 100, 200),
+    ],
+)
+def test_previous_month_stops_at_the_last_rolled_up_day(
+    database, monkeypatch, quiet_day_recorded, group, current, previous
+):
+    from app.services import overview
+
+    class Today(dt.date):
+        @classmethod
+        def today(cls):
+            return dt.date(2001, 4, 4)
+
+    monkeypatch.setattr(overview, "dt", SimpleNamespace(date=Today, timedelta=dt.timedelta))
+    with Session(database) as db:
+        for email, day, last in (
+            ("steady@example.org", dt.date(2001, 3, 1), dt.date(2001, 4, 2)),
+            ("early@example.org", dt.date(2001, 3, 1), dt.date(2001, 3, 2)),
+            ("early@example.org", dt.date(2001, 4, 1), dt.date(2001, 4, 1)),
+        ):
+            while day <= last:
+                db.add(m.DailyUserStats(date=day, user_email=email, cost_usd=100))
+                day += dt.timedelta(days=1)
+        db.add(m.RollupRun(run_date=dt.date(2001, 4, 3), job="users",
+                           status="completed" if quiet_day_recorded else "failed"))
+        db.flush()
+        until = dt.date(2001, 4, 4)
+        kpis = overview.overview_stats(db, since=until, until=until, emails=group)["kpis"]
+        db.rollback()
+    if group is None:
+        # "early" adds 100 on 1-2 March and on 1 April.
+        current, previous = current + 100, previous + 200
+    assert (kpis["cost_mtd"], kpis["cost_prev_month"]) == (current, previous)
+
+
 def test_context_files_reports_the_total(database):
     from app.services import analytics
 
