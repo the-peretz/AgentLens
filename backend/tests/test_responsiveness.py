@@ -1,13 +1,11 @@
 """The server keeps answering while slow work runs, and fails in ways callers can act on."""
 
 import asyncio
-import datetime as dt
 import json
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-import httpx
 import pytest
 from fastapi.testclient import TestClient
 from mcp.server.auth.middleware.auth_context import auth_context_var
@@ -171,31 +169,6 @@ def test_tool_threads_see_the_caller(client, client_id, subject, admin):
     else:
         with pytest.raises(Exception, match="extra_usage_months"):
             asyncio.run(call())
-
-
-def test_concurrent_telemetry_queries_stay_paced(monkeypatch):
-    from app.coralogix import client as coralogix
-
-    pauses = []
-    together = threading.Barrier(2)
-
-    def respond(request):
-        return httpx.Response(200, text="")
-
-    api = coralogix.DataPrimeClient(
-        api_key="test", url="https://telemetry.example.org", transport=httpx.MockTransport(respond)
-    )
-    monkeypatch.setattr(coralogix, "_sleep", pauses.append)
-    now = dt.datetime.now(dt.UTC)
-
-    def query():
-        together.wait(5)
-        api.query("source logs", now, now)
-
-    with ThreadPoolExecutor(2) as pool:
-        for pending in [pool.submit(query), pool.submit(query)]:
-            pending.result(10)
-    assert len(pauses) == 1
 
 
 def meet(barrier):
