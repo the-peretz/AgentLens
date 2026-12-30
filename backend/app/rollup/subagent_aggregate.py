@@ -68,7 +68,7 @@ class Launch:
 
 
 def _text(value: object) -> str:
-    return str(value or "").strip()
+    return _clamp(str(value or "").strip(), 1000)
 
 
 def build_launches(start_rows: list[Row], stop_rows: list[Row]) -> list[Launch]:

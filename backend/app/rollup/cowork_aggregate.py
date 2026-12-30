@@ -14,7 +14,7 @@ from app.rollup.aggregate import Row, _clamp, _email, _int, _num
 
 def _bump(mix: dict[str, int], key: object, n: int) -> None:
     """Accumulate a {label: count} histogram, ignoring blank labels."""
-    label = str(key or "").strip()
+    label = _clamp(str(key or "").strip(), 256)
     if not label:
         return
     mix[label] = mix.get(label, 0) + n
@@ -99,7 +99,7 @@ def build_cowork_model_daily(day: dt.date, rows: list[Row]) -> list[Row]:
     """One row per (date, model)."""
     merged: dict[str, Row] = {}
     for r in rows:
-        model = str(r.get("model") or "").strip()
+        model = _clamp(str(r.get("model") or "").strip(), 128)
         if not model:
             continue
         m = merged.setdefault(
@@ -143,7 +143,7 @@ def build_cowork_tool_daily(
         )
 
     for r in result_rows:
-        tool = str(r.get("tool_name") or "").strip()
+        tool = _clamp(str(r.get("tool_name") or "").strip(), 256)
         if not tool:
             continue
         m = slot(tool)
@@ -156,7 +156,7 @@ def build_cowork_tool_daily(
         m["_dur_weighted"] += _num(r.get("avg_duration_ms")) * n
 
     for r in decision_rows:
-        tool = str(r.get("tool_name") or "").strip()
+        tool = _clamp(str(r.get("tool_name") or "").strip(), 256)
         if not tool:
             continue
         m = slot(tool)
@@ -186,7 +186,7 @@ def build_cowork_hook_daily(day: dt.date, rows: list[Row]) -> list[Row]:
     """
     merged: dict[str, Row] = {}
     for r in rows:
-        name = str(r.get("hook_name") or "").strip()
+        name = _clamp(str(r.get("hook_name") or "").strip(), 512)
         if not name:
             continue
         m = merged.setdefault(
@@ -206,7 +206,7 @@ def build_cowork_hook_daily(day: dt.date, rows: list[Row]) -> list[Row]:
         m["non_blocking_errors"] += _int(r.get("non_blocking_errors"))
         m["_dur_weighted"] += _num(r.get("avg_duration_ms")) * n
         if not m["hook_event"]:
-            m["hook_event"] = str(r.get("hook_event") or "").strip()
+            m["hook_event"] = _clamp(str(r.get("hook_event") or "").strip(), 64)
         if _is_true(r.get("managed_only")):
             m["managed_only"] = True
 
@@ -224,7 +224,7 @@ def build_cowork_plugin_daily(day: dt.date, rows: list[Row]) -> list[Row]:
     """One row per (date, plugin_name)."""
     merged: dict[str, Row] = {}
     for r in rows:
-        name = str(r.get("plugin_name") or "").strip()
+        name = _clamp(str(r.get("plugin_name") or "").strip(), 256)
         if not name:
             continue
         m = merged.setdefault(
@@ -241,9 +241,11 @@ def build_cowork_plugin_daily(day: dt.date, rows: list[Row]) -> list[Row]:
         m["skill_path_count"] = max(
             m["skill_path_count"], _int(r.get("skill_path_count"))
         )
-        for field in ("plugin_scope", "enabled_via", "marketplace_name"):
+        for field, limit in (
+            ("plugin_scope", 64), ("enabled_via", 64), ("marketplace_name", 128)
+        ):
             if not m[field]:
-                m[field] = str(r.get(field) or "").strip()
+                m[field] = _clamp(str(r.get(field) or "").strip(), limit)
         if _is_true(r.get("has_hooks")):
             m["has_hooks"] = True
         if _is_true(r.get("has_mcp")):
@@ -260,7 +262,7 @@ def build_cowork_mcp_daily(day: dt.date, rows: list[Row]) -> list[Row]:
     """
     merged: dict[str, Row] = {}
     for r in rows:
-        server = str(r.get("server_name") or "").strip()
+        server = _clamp(str(r.get("server_name") or "").strip(), 256)
         if not server:
             continue
         m = merged.setdefault(
@@ -297,8 +299,8 @@ def build_cowork_mcp_tool_daily(day: dt.date, rows: list[Row]) -> list[Row]:
     """
     merged: dict[tuple[str, str], Row] = {}
     for r in rows:
-        server = str(r.get("server_name") or "").strip()
-        tool = str(r.get("tool_name") or "").strip()
+        server = _clamp(str(r.get("server_name") or "").strip(), 256)
+        tool = _clamp(str(r.get("tool_name") or "").strip(), 256)
         if not server or not tool:
             continue
         m = merged.setdefault(
@@ -390,7 +392,7 @@ def build_cowork_user_mcp_daily(day: dt.date, rows: list[Row]) -> list[Row]:
     merged: dict[tuple[str, str], Row] = {}
     for r in rows:
         email = _email(r)
-        server = str(r.get("server_name") or "").strip()
+        server = _clamp(str(r.get("server_name") or "").strip(), 256)
         if not server:
             plugin_hash = str(r.get("plugin_id_hash") or "").strip()
             if plugin_hash:
