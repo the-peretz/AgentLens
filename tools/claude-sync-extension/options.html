@@ -86,7 +86,10 @@
   </head>
   <body>
     <h1>Claude Admin Sync</h1>
-    <p>Map each Claude Team organization to its dashboard organization.</p>
+    <p>
+      Map each Claude Team organization to its dashboard organization. Pick a
+      suggested name, or type one if the dashboard has none yet.
+    </p>
     <section id="status-bar" aria-live="polite">
       <strong id="status-headline">No sync has run yet.</strong>
       <progress id="sync-progress" hidden></progress>
@@ -126,6 +129,8 @@
       </thead>
       <tbody id="orgs"></tbody>
     </table>
+    <datalist id="seats-org-names"></datalist>
+    <datalist id="usage-org-names"></datalist>
     <h2>Last run</h2>
     <table id="results">
       <thead>

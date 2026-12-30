@@ -47,7 +47,7 @@ export function explain(result = {}) {
       tone: "warn",
       title: "Not mapped",
       action:
-        "Choose the Seats org and Extra usage org for this row, then Save mapping.",
+        "Enter the Seats org and Extra usage org for this row, then Save mapping.",
     };
   if (state === "empty")
     return {

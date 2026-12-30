@@ -1,5 +1,4 @@
 import { DASHBOARD_ORIGIN } from "./config.js";
-import { mappingOptions } from "./mapping-options.js";
 import { validateOrgs } from "./validate-orgs.js";
 import {
   canRunNow,
@@ -58,11 +57,38 @@ document
     renderIngestTokenStatus("");
   });
 
-function optionList(select, names, selected = "") {
-  select.replaceChildren(new Option("Select an organization", ""));
-  for (const option of mappingOptions(names, selected))
-    select.add(new Option(option.label, option.value));
-  select.value = selected;
+// The dashboard stores seats names as typed and extra usage names in lowercase.
+const seatsKey = (name) => name;
+const usageKey = (name) => name.toLowerCase();
+
+function suggest(id, names) {
+  document
+    .querySelector(`#${id}`)
+    .replaceChildren(...names.map((name) => new Option(name, name)));
+}
+
+/** A text field with suggestions, so that a new installation can name its
+ *  organizations. A hint flags names that would start a new one. */
+function orgField(label, listId, names, key, value) {
+  const input = document.createElement("input");
+  input.setAttribute("list", listId);
+  input.setAttribute("aria-label", label);
+  input.autocomplete = "off";
+  input.placeholder = "Organization name";
+  input.value = value;
+  const hint = document.createElement("div");
+  hint.className = "muted";
+  const check = () => {
+    const name = key(input.value.trim());
+    hint.textContent =
+      name && names.length && !names.includes(name)
+        ? "New name: starts a separate organization."
+        : "";
+  };
+  input.addEventListener("input", check);
+  input.addEventListener("check", check);
+  check();
+  return [input, hint];
 }
 
 function addOrg(org = {}) {
@@ -76,25 +102,33 @@ function addOrg(org = {}) {
   label.value = org.label ?? "";
   label.placeholder = "Organization label";
   label.setAttribute("aria-label", "Organization label");
-  const seats = document.createElement("select");
-  seats.setAttribute("aria-label", "Seats organization");
-  optionList(seats, seatNames, org.seatsName ?? "");
-  const usage = document.createElement("select");
-  usage.setAttribute("aria-label", "Extra usage organization");
-  optionList(usage, usageNames, org.extraUsageName ?? "");
+  const seats = orgField(
+    "Seats organization",
+    "seats-org-names",
+    seatNames,
+    seatsKey,
+    org.seatsName ?? "",
+  );
+  const usage = orgField(
+    "Extra usage organization",
+    "usage-org-names",
+    usageNames,
+    usageKey,
+    org.extraUsageName ?? "",
+  );
   const remove = document.createElement("button");
   remove.type = "button";
   remove.textContent = "Remove";
   remove.addEventListener("click", () => row.remove());
-  for (const [cell, control] of [
-    [row.insertCell(), uuid],
-    [row.insertCell(), label],
-    [row.insertCell(), seats],
-    [row.insertCell(), usage],
-    [row.insertCell(), document.createElement("span")],
-    [row.insertCell(), remove],
+  for (const controls of [
+    [uuid],
+    [label],
+    seats,
+    usage,
+    [document.createElement("span")],
+    [remove],
   ])
-    cell.append(control);
+    row.insertCell().append(...controls);
   row.cells[4].className = "status-cell";
   row.cells[4].dataset.uuid = org.uuid ?? "";
 }
@@ -103,8 +137,8 @@ function currentOrgs() {
   return [...orgRows.rows].map((row) => ({
     uuid: row.cells[0].querySelector("input").value.trim(),
     label: row.cells[1].querySelector("input").value.trim(),
-    seatsName: row.cells[2].querySelector("select").value,
-    extraUsageName: row.cells[3].querySelector("select").value,
+    seatsName: row.cells[2].querySelector("input").value.trim(),
+    extraUsageName: row.cells[3].querySelector("input").value.trim(),
   }));
 }
 
@@ -148,18 +182,10 @@ async function loadPicklists() {
       errors.push(`${label}: ${detail}`);
     }
   }
-  for (const row of [...orgRows.rows]) {
-    optionList(
-      row.cells[2].querySelector("select"),
-      seatNames,
-      row.cells[2].querySelector("select").value,
-    );
-    optionList(
-      row.cells[3].querySelector("select"),
-      usageNames,
-      row.cells[3].querySelector("select").value,
-    );
-  }
+  suggest("seats-org-names", seatNames);
+  suggest("usage-org-names", usageNames);
+  for (const input of orgRows.querySelectorAll("input[list]"))
+    input.dispatchEvent(new Event("check"));
   return errors;
 }
 

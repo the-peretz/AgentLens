@@ -201,7 +201,9 @@ Admins can import CSV files in the dashboard. For automated imports, set `INGEST
 python3 tools/claude-sync-extension/configure.py https://dashboard.example.org
 ```
 
-Load the generated `tools/claude-sync-extension/dist` folder as an unpacked Chrome extension. In an authorized Claude admin session, map organizations in its options and set the upload token. The extension reads Claude admin exports and sends them to the configured origin. It stores the token in local extension storage. The write-only endpoints are POST requests to `/api/ingest/seats`, `/api/ingest/extra-usage` and `/api/ingest/budget`. If using session-based uploads instead, set `EXTENSION_ID` to allow the exact extension origin and sign in to the dashboard as an admin. Browser cookie policies can restrict this flow.
+Load the generated `tools/claude-sync-extension/dist` folder as an unpacked Chrome extension. In an authorized Claude admin session, map organizations in its options and set the upload token. For each organization, pick a suggested dashboard name or type a new one. A new installation has no suggestions yet. Use the same names for later manual imports. The extension reads Claude admin exports and sends them to the configured origin. It stores the token in local extension storage. The write-only endpoints are POST requests to `/api/ingest/seats`, `/api/ingest/extra-usage` and `/api/ingest/budget`. If using session-based uploads instead, set `EXTENSION_ID` to allow the exact extension origin and sign in to the dashboard as an admin. Browser cookie policies can restrict this flow.
+
+**Extra Usage** lists a calendar month only when a report covers exactly that month. Dashboard imports and the extension send 30, 60 or 90-day reports, so they can add only April, June, September and November, from a 30-day report uploaded on the month's last day (UTC). The other months are missing from the month picker, the monthly chart and the MCP `extra_usage_months` tool, even with a daily sync. A month synced on its last day is marked provisional.
 
 ### Scheduled aggregate reports
 
