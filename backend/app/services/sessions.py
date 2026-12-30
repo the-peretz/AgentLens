@@ -1,5 +1,6 @@
 import datetime as dt
 import logging
+from collections.abc import Iterator
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -104,6 +105,58 @@ def _row_to_json(row: dict) -> dict:
     }
 
 
+def _conditions(
+    since: dt.date,
+    until: dt.date,
+    user: str | None,
+    repo: str | None,
+    emails: set[str] | None,
+) -> list:
+    conditions = [
+        SessionSummary.started_at >= dt.datetime(since.year, since.month, since.day),
+        SessionSummary.started_at
+        < dt.datetime(until.year, until.month, until.day) + dt.timedelta(days=1),
+    ]
+    if user:
+        conditions.append(SessionSummary.user_email == user.lower())
+    if repo:
+        conditions.append(SessionSummary.repo == repo)
+    if emails is not None:
+        conditions.append(SessionSummary.user_email.in_(emails))
+    return conditions
+
+
+_JSON_COLUMNS = (
+    "session_id", "user_email", "user_name", "repo", "branch", "model", "terminal_type",
+    "started_at", "ended_at", "cost_usd", "input_tokens", "output_tokens", "prompts",
+    "tool_calls", "api_errors",
+)  # fmt: skip
+
+
+def iter_sessions(
+    db: Session,
+    since: dt.date,
+    until: dt.date,
+    user: str | None = None,
+    repo: str | None = None,
+    emails: set[str] | None = None,
+) -> Iterator[dict]:
+    """Every session `list_sessions` would list, one at a time.
+
+    Reads through a server-side cursor, so memory does not grow with the range.
+    The caller keeps `db` open until the iterator is exhausted or closed.
+    """
+    stmt = (
+        select(*(getattr(SessionSummary, name) for name in _JSON_COLUMNS))
+        .where(*_conditions(since, until, user, repo, emails))
+        .order_by(SessionSummary.started_at.desc())
+        .execution_options(yield_per=1000)
+    )
+    with db.execute(stmt) as result:
+        for row in result:
+            yield _to_json(row)
+
+
 def list_sessions(
     db: Session,
     since: dt.date,
@@ -122,18 +175,7 @@ def list_sessions(
     `is not None`, never truthiness -- `if emails:` collapses the two and
     returns the company-wide view under a group label.
     """
-    conditions = [
-        SessionSummary.started_at >= dt.datetime(since.year, since.month, since.day),
-        SessionSummary.started_at
-        < dt.datetime(until.year, until.month, until.day) + dt.timedelta(days=1),
-    ]
-    if user:
-        conditions.append(SessionSummary.user_email == user.lower())
-    if repo:
-        conditions.append(SessionSummary.repo == repo)
-    if emails is not None:
-        conditions.append(SessionSummary.user_email.in_(emails))
-
+    conditions = _conditions(since, until, user, repo, emails)
     stmt = select(SessionSummary).where(*conditions).order_by(SessionSummary.started_at.desc())
     if limit is not None:
         stmt = stmt.limit(limit)

@@ -1,14 +1,20 @@
 """`/api/export/*` -- streamed CSV/JSON downloads over the shared service layer."""
 
 import logging
-from collections.abc import Sequence
+from collections.abc import Generator, Iterable, Iterator, Sequence
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from starlette.responses import StreamingResponse
 
-from app.api.deps import DateRange, DateRangeDep, OptionalDateRangeDep, get_db
+from app.api.deps import (
+    DateRange,
+    DateRangeDep,
+    GroupEmailsDep,
+    OptionalDateRangeDep,
+    get_db,
+)
 from app.auth import Principal, require_export_identity
 from app.config import get_settings
 from app.exporting import MEDIA_TYPES, Column, csv_stream, filename, json_stream
@@ -232,13 +238,41 @@ def _dashboard_columns(
     return [column for column in visible if measured.get(column.key, True)]
 
 
+class _ClosingResponse(StreamingResponse):
+    """Closes its generator even when the client leaves before the end."""
+
+    def __init__(self, content: Generator[str], **kwargs) -> None:
+        super().__init__(content, **kwargs)
+        self._content = content
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._content.close()
+
+
+def _batched(chunks: Iterable[str], size: int = 500) -> Generator[str]:
+    """Join chunks: each one sent costs a thread switch. The first goes out at once."""
+    iterator = iter(chunks)
+    yield next(iterator, "")
+    batch: list[str] = []
+    for chunk in iterator:
+        batch.append(chunk)
+        if len(batch) >= size:
+            yield "".join(batch)
+            batch.clear()
+    if batch:
+        yield "".join(batch)
+
+
 def _stream(
-    rows: list[dict], columns: Sequence[Column], base: str, rng: DateRange, fmt: str
+    rows: Iterable[dict], columns: Sequence[Column], base: str, rng: DateRange, fmt: str
 ) -> StreamingResponse:
     gen = csv_stream(rows, columns) if fmt == "csv" else json_stream(rows, columns)
     name = filename(base, rng.from_, rng.to, fmt)
-    return StreamingResponse(
-        gen,
+    return _ClosingResponse(
+        _batched(gen),
         media_type=MEDIA_TYPES[fmt],
         headers={"Content-Disposition": f'attachment; filename="{name}"'},
     )
@@ -251,13 +285,16 @@ def export_users(
     rng: DateRange = DateRangeDep,
     format: Literal["csv", "json"] = "csv",
     sort: str = "cost_usd",
+    emails: set[str] | None = GroupEmailsDep,
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     log.info("export users by %s via %s", principal.subject, principal.via)
     if not _principal_is_admin(principal) and REDACT_KEY_PATTERN.search(sort):
         sort = "sessions"
     try:
-        payload = users_svc.list_users(db, since=rng.from_, until=rng.to, sort=sort, limit=None)
+        payload = users_svc.list_users(
+            db, since=rng.from_, until=rng.to, sort=sort, limit=None, emails=emails
+        )
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     columns = _dashboard_columns(USER_COLUMNS, principal, db, measured_only, "")
@@ -272,14 +309,21 @@ def export_sessions(
     format: Literal["csv", "json"] = "csv",
     user: str | None = None,
     repo: str | None = None,
+    emails: set[str] | None = GroupEmailsDep,
     db: Session = Depends(get_db),
 ) -> StreamingResponse:
     log.info("export sessions by %s via %s", principal.subject, principal.via)
-    payload = sessions_svc.list_sessions(
-        db, since=rng.from_, until=rng.to, user=user, repo=repo, limit=None
-    )
     columns = _dashboard_columns(SESSION_COLUMNS, principal, db, measured_only, "session-")
-    return _stream(payload["sessions"], columns, "sessions", rng, format)
+    bind = db.get_bind()
+    db.close()  # the download reads through its own session, open as long as it streams
+
+    def rows() -> Iterator[dict]:
+        with Session(bind) as stream_db:
+            yield from sessions_svc.iter_sessions(
+                stream_db, rng.from_, rng.to, user=user, repo=repo, emails=emails
+            )
+
+    return _stream(rows(), columns, "sessions", rng, format)
 
 
 @router.get("/usage")
