@@ -118,12 +118,12 @@ For individual OAuth sign-in, keep the static token configured and enable `MCP_O
 
 For detailed historical views, AgentLens queries existing Coralogix data. It does not install hooks on employee devices. Set `CORALOGIX_QUERY_URL` for your region and supply a read-only `CORALOGIX_API_KEY` restricted to the intended dataset. Configure `CLAUDE_APPLICATION` for spans and `COWORK_APPLICATION` for Desktop logs. The [Claude Code queries](../backend/app/coralogix/queries.py), [Desktop queries](../backend/app/coralogix/cowork_queries.py) and [subagent queries](../backend/app/coralogix/subagent_queries.py) define the required fields. Session, skill, tool, repository and MCP events require matching producer instrumentation. See [available analytics](#available-analytics) for how AgentLens handles missing signals.
 
+For a wizard workspace, [run the commands below through `workspace.py`](workspaces.md#run-jobs-and-read-logs).
+
 ```sh
 ./scripts/team exec -T api python -m app.rollup --backfill 30
 ./scripts/team exec -T api python -m app.rollup --backfill 3 --retry-failed
 ```
-
-For a wizard workspace, [run these through `workspace.py`](workspaces.md#run-jobs-and-read-logs).
 
 Use the [sample crontab](../scripts/jobs.crontab) for nightly rollups. Adjust the checkout path and use a UTC scheduler. Rollup scheduling is separate from the opt-in report scheduler. Today, recent sessions, span timelines and skill flows query the telemetry service directly. Historical views read PostgreSQL. Configure `JIRA_BASE_URL` and comma-separated `JIRA_PROJECT_KEYS` to link ticket keys.
 
