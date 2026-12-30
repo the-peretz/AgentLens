@@ -11,13 +11,14 @@ from decimal import Decimal
 from email.headerregistry import Address
 from email.message import EmailMessage
 
-from sqlalchemy import Numeric, cast, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.db import get_engine
 from app.integrations.slack.client import WebApiSlackClient
 from app.models import DailyUserStats, RollupRun
+from app.services.costs import daily_costs
 from app.services.operations import operations_summary
 
 
@@ -26,7 +27,7 @@ def build_report(db: Session, now: dt.datetime, days: int, limit: Decimal) -> st
     until = now.date()
     since = until - dt.timedelta(days=days)
     stats = DailyUserStats
-    users, sessions, tokens, spend = db.execute(
+    users, sessions, tokens = db.execute(
         select(
             func.count(stats.user_email.distinct()),
             func.sum(stats.sessions),
@@ -34,9 +35,10 @@ def build_report(db: Session, now: dt.datetime, days: int, limit: Decimal) -> st
             + func.sum(stats.output_tokens)
             + func.sum(stats.cache_read_tokens)
             + func.sum(stats.cache_creation_tokens),
-            func.round(func.sum(cast(stats.cost_usd, Numeric)), 2),
         ).where(stats.date >= since, stats.date < until)
     ).one()
+    daily = daily_costs(since, until - dt.timedelta(days=1))
+    spend = db.scalar(select(func.round(func.sum(daily.c.cost), 2)))
     completed = db.scalar(
         select(func.count())
         .select_from(RollupRun)

@@ -20,6 +20,7 @@ from app.integrations import reports
 from app.models import AutomationDelivery as Delivery
 from app.models import AutomationPreferences as Stored
 from app.models import DailyUserStats, NativeObservation, RollupRun
+from app.services.costs import daily_costs
 from app.services.operations import budget_state
 
 Source = Literal["cli", "logs", "metrics"]
@@ -91,18 +92,22 @@ def measure(db: Session, source: Source, start: dt.date, end: dt.date) -> dict:
     """Exclusive end. Never infer cost from sessions, requests or other signals."""
     if source == "cli":
         stats = DailyUserStats
+        sessions, users = db.execute(
+            select(func.sum(stats.sessions), func.count(stats.user_email.distinct())).where(
+                stats.date >= start, stats.date < end
+            )
+        ).one()
         # Legacy rows default missing cost to zero. A day needs positive evidence
         # of cost and a completed users rollup to count toward cost coverage.
-        paid = stats.cost_usd > 0
-        amount, sessions, users, covered = db.execute(
+        days = daily_costs(start, end - DAY)
+        amount, covered = db.execute(
             select(
-                func.round(func.sum(stats.cost_usd.cast(Numeric)).filter(paid), 2),
-                func.sum(stats.sessions),
-                func.count(stats.user_email.distinct()),
-                func.count(stats.date.distinct()).filter(paid, RollupRun.status == "completed"),
+                func.round(func.sum(days.c.cost), 2),
+                func.count().filter(RollupRun.status == "completed"),
             )
-            .outerjoin(RollupRun, (RollupRun.run_date == stats.date) & (RollupRun.job == "users"))
-            .where(stats.date >= start, stats.date < end)
+            .select_from(days)
+            .outerjoin(RollupRun, (RollupRun.run_date == days.c.date) & (RollupRun.job == "users"))
+            .where(days.c.cost > 0)
         ).one()
         activity = (
             f"Active users: {users} · Sessions: {sessions}"

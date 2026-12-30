@@ -117,6 +117,8 @@ Admins can check organization-wide totals in **Overview**. Changing the group or
 - **Paired devices** counts unexpired pairings. Recent means a retained report was uploaded in the last 24 hours. A stale upload can indicate an idle laptop or a missed schedule. A pairing without a retained report may be new or its data may have expired. These counts exclude offline-only collectors. The monitoring endpoint returns no device identities or report contents.
 - **Monthly CLI budget** compares recorded Claude Code usage cost through yesterday UTC against a USD limit. Today's live numbers, Desktop, subscriptions, extra usage reports and personal device uploads are excluded. On the first day of the month there are no complete days yet. Missing history can understate spend.
 
+Organization-wide cost totals (this panel, Overview, the trend, budget alerts, scheduled reports and the Slack digest) include usage that arrived without a user address, such as a CI job using an API key. For each day they take the larger of the per-model and per-user daily totals. Per-user views and totals filtered by group cannot include that usage, so they can add up to less.
+
 For new deployments set the limit under **Connections → Team sign-in** before exporting the private configuration. For an existing deployment edit only this setting in `team.env` and apply the updated configuration with `./scripts/team up -d --build`. For example, a monthly limit of $1,000 shows an in-app warning at $800 and a reached alert at $1,000.
 
 ```dotenv

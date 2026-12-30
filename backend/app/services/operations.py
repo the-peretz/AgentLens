@@ -1,10 +1,11 @@
 import datetime as dt
 from decimal import Decimal
 
-from sqlalchemy import Numeric, cast, func, select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.models import CollectorDevice, DailyUserStats, RollupRun
+from app.models import CollectorDevice, RollupRun
+from app.services.costs import daily_costs
 
 
 def budget_state(amount: Decimal | None, limit: Decimal, warning_percent: int) -> str:
@@ -43,12 +44,10 @@ def operations_summary(
         ).where(CollectorDevice.expires_at > now)
     ).one()
 
-    total = func.sum(cast(DailyUserStats.cost_usd, Numeric))
+    days = daily_costs(first, today - dt.timedelta(days=1))
     # Legacy rows default missing costs to zero. Match Workspace's positive-cost evidence.
     measured = db.execute(
-        select(func.round(total, 2)).where(
-            DailyUserStats.date >= first, DailyUserStats.date < today, DailyUserStats.cost_usd > 0
-        )
+        select(func.round(func.sum(days.c.cost), 2)).where(days.c.cost > 0)
     ).scalar_one()
     amount = measured if measured is not None else Decimal(0)
     budget = {
