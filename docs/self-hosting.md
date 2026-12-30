@@ -6,11 +6,37 @@ For a guided installation or multiple organizations and teams on one host, follo
 
 ## Sign-in and deployment
 
-1. Choose an HTTPS origin, for example `https://dashboard.example.org`. Route it through your TLS reverse proxy to `127.0.0.1:4180` on the Docker host. Preserve the original Host, path and query string. Remove client-provided identity headers including `X-Forwarded-Email` and `X-Auth-Request-Email`. Keep FastAPI port 8000 private to the shared API and login network namespace.
+1. Choose an HTTPS origin, for example `https://dashboard.example.org`. Write it with a lowercase host and without `:443`, as browsers send it. Route it through your TLS reverse proxy to `127.0.0.1:4180` on the Docker host. Preserve the original Host, path and query string. Remove client-provided identity headers including `X-Forwarded-Email` and `X-Auth-Request-Email`. Keep FastAPI port 8000 private to the shared API and login network namespace.
 2. Choose one provider below and create a confidential application for authorized team users. Register `https://dashboard.example.org/oauth2/callback` for browser login. Restrict app assignments at the IdP.
 3. For a new installation, open **Activity → Connections → Team sign-in** on your trusted local demo. Download the generated file, move it to the project root on the host as `team.env`, run `chmod 600 team.env` and remove any extra copies. This file contains plaintext secrets. Alternatively, run `python3 scripts/init-team.py` to create a private team.env and a random cookie secret. Optional flags `--mcp`, `--scim`, `--otlp` and `--ingest` generate separate credentials and enable the requested endpoints. The helper refuses to overwrite an existing file. Enter your provider settings, client credentials, one permitted email domain, and the public HTTPS origin without a trailing slash. Replace every example domain. For manual rotation, generate a new cookie secret with `openssl rand -base64 32 | tr '+/' '-_'`. Keep the file private.
 4. Configure the roles and selected integrations below. Start with `./scripts/team up -d --build`. The API applies migrations before serving requests. Check `./scripts/team ps -a` and `./scripts/team logs api login`. Open your HTTPS origin. Recreate both services together after changing identity settings.
 5. Back up PostgreSQL and the credentials volume before upgrades. Keep a separate backup of the MCP encryption key. Use `./scripts/team down` to stop without removing volumes. The team stack does not seed demo data.
+
+### Start after a reboot
+
+The containers have no restart policy, so they stay down after the host restarts. Add a boot service. For systemd, save this as `/etc/systemd/system/agentlens-team.service` and adjust the checkout path. [Workspace installations](workspaces.md#start-after-a-reboot) use the wizard instead.
+
+```ini
+[Unit]
+Description=AgentLens team stack
+Requires=docker.service
+Wants=network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/AgentLens/scripts/team up -d
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now agentlens-team`. The service runs as root unless you set `User=`. If you run the [prebuilt image](#prebuilt-team-image), put that section's full `docker compose` command in `ExecStart`, with absolute file paths.
+
+The service does not watch running containers. If the API container stops or restarts on its own, the login proxy loses its network and `up` alone does not reconnect it. Run `./scripts/team down` and then `./scripts/team up -d`. Both volumes are preserved.
 
 ### Provider settings
 
@@ -94,6 +120,8 @@ For detailed historical views, AgentLens queries existing Coralogix data. It doe
 ./scripts/team exec -T api python -m app.rollup --backfill 30
 ./scripts/team exec -T api python -m app.rollup --backfill 3 --retry-failed
 ```
+
+For a wizard workspace, [run these through `workspace.py`](workspaces.md#run-jobs-and-read-logs).
 
 Use the [sample crontab](../scripts/jobs.crontab) for nightly rollups. Adjust the checkout path and use a UTC scheduler. Rollup scheduling is separate from the opt-in report scheduler. Today, recent sessions, span timelines and skill flows query the telemetry service directly. Historical views read PostgreSQL. Configure `JIRA_BASE_URL` and comma-separated `JIRA_PROJECT_KEYS` to link ticket keys.
 

@@ -124,6 +124,12 @@ class Settings(BaseSettings):
                         or parsed.query or parsed.fragment or any(c.isspace() for c in value)
                         or (name == "public_base_url" and parsed.path)):
                     raise ValueError(f"Invalid HTTPS setting for {name}")
+                if name == "public_base_url":
+                    # Browsers send Origin with a lowercase host and no default port, and
+                    # origin checks compare text.
+                    host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+                    port = "" if parsed.port in (None, 443) else f":{parsed.port}"
+                    self.public_base_url = f"https://{host}{port}"
             if not re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", self.oidc_email_domain):
                 raise ValueError("Supply a single OIDC email domain")
         if self.mcp_oauth_enabled and not self.mcp_enabled:
