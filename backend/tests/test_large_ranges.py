@@ -1,9 +1,11 @@
 """Long date ranges and busy live views: same answers, bounded work and memory."""
 
 import asyncio
+import contextlib
 import csv
 import datetime as dt
 import io
+import json
 import os
 import re
 import threading
@@ -489,6 +491,9 @@ class Siem:
         self.answer = answer
         self.lock = threading.Lock()
 
+    def reserve(self, queries):
+        return contextlib.nullcontext()
+
     def query(self, query, start, end, **kwargs):
         with self.lock:
             self.queries.append(query)
@@ -509,14 +514,124 @@ def test_popular_skill_needs_a_handful_of_queries():
     siem = Siem(answer)
     today = dt.date.today()
     result = flow_svc.skill_flow(siem, TTLCache(), 60, "review", today, today)
-    assert len(siem.queries) == 11
+    assert len(siem.queries) == 7
     assert result["turns"] == 1000 and result["truncated"] is True
     values = {node["id"]: node["value"] for node in result["nodes"]}
-    assert values["tool:Read"] == 200 and values["model:m"] == 200
+    assert values["tool:Read"] == 100 and values["model:m"] == 100
 
     small = Siem(lambda q: turns[:40] if "'skill.result'" in q else [])
     result = flow_svc.skill_flow(small, TTLCache(), 60, "review", today, today)
     assert len(small.queries) == 3 and result["truncated"] is False
+
+
+def interactive(clock, answer):
+    from app.coralogix import client as coralogix
+
+    return coralogix.DataPrimeClient(
+        "key", "https://siem.example.org", transport=httpx.MockTransport(answer),
+        min_interval=0, per_minute=28,
+    )
+
+
+@pytest.mark.parametrize("retry_after, requests, waits", [("60", 1, []), ("8", 3, [8, 8])])
+def test_live_query_waits_within_one_budget(clock, retry_after, requests, waits):
+    from app.coralogix import client as coralogix
+
+    sent = []
+
+    def throttled(request):
+        sent.append(request)
+        return httpx.Response(429, headers={"Retry-After": retry_after})
+
+    with pytest.raises(coralogix.CoralogixError, match="HTTP 429"):
+        ask(interactive(clock, throttled), 1)
+    assert (len(sent), clock.slept) == (requests, waits)
+
+
+def test_slot_wait_and_retry_delay_share_the_budget(clock):
+    from app.coralogix import client as coralogix
+
+    def answer(request):
+        if clock.now < 1060:
+            return httpx.Response(200, text="")
+        return httpx.Response(429, headers={"Retry-After": "8"})
+
+    live = interactive(clock, answer)
+    ask(live, 28)
+    clock.now += 45
+    with pytest.raises(coralogix.CoralogixError, match="HTTP 429"):
+        ask(live, 1)
+    assert clock.slept == [15]
+
+
+def test_refused_skill_card_costs_no_quota(clock):
+    from app.coralogix import client as coralogix
+    from app.services import skill_flow as flow_svc
+
+    turns = [f"00000000-0000-4000-8000-{i:012d}" for i in range(300)]
+    sent = []
+
+    def answer(request):
+        query = json.loads(request.content)["query"]
+        sent.append(query)
+        ids = turns if "'skill.result'" in query else []
+        rows = [{"userData": json.dumps({"prompt_id": i})} for i in ids]
+        return httpx.Response(200, text=json.dumps({"result": {"results": rows}}))
+
+    live, cards = interactive(clock, answer), TTLCache(clock=clock.monotonic)
+
+    def card(name):
+        today = dt.date.today()
+        return flow_svc.skill_flow(live, cards, 600, name, today, today)
+
+    for name in ("one", "two", "three", "four"):
+        assert card(name)["turns"] == 300
+        clock.now += 5
+    assert len(sent) == 28
+    with pytest.raises(coralogix.CoralogixError):
+        card("five")
+    assert len(sent) == 28
+    clock.now = 1060
+    assert card("five")["turns"] == 300
+    assert len(sent) == 35
+
+
+def test_reservation_holds_room_once_and_returns_what_is_unused(clock):
+    from app.coralogix import client as coralogix
+
+    live = interactive(clock, lambda request: httpx.Response(200, text=""))
+    with live.reserve(7) as held:
+        ask(live, 21)
+        with pytest.raises(coralogix.CoralogixError):
+            ask(live, 1)
+        for _ in range(3):
+            live.query("source spans", T, T, reservation=held)
+    ask(live, 4)
+    with pytest.raises(coralogix.CoralogixError):
+        ask(live, 1)
+    assert clock.slept == []
+
+
+def test_threads_sharing_a_client_keep_the_pause(clock, monkeypatch):
+    from app.coralogix import client as coralogix
+
+    # Time stands still, so each thread's wait shows the turn it was given.
+    monkeypatch.setattr(coralogix, "_sleep", clock.slept.append)
+    paced = coralogix.DataPrimeClient(
+        "key", "https://siem.example.org", transport=provider([], clock)
+    )
+    together = threading.Barrier(6)
+
+    def work():
+        together.wait()
+        ask(paced, 1)
+
+    threads = [threading.Thread(target=work) for _ in range(6)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert sorted(clock.slept) == [2, 4, 6, 8, 10]
 
 
 def test_recent_sessions_merge_repeated_starts_in_two_queries():
