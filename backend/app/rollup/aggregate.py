@@ -1014,6 +1014,26 @@ def build_session_model_usage(day: dt.date, rows: list[Row]) -> list[Row]:
     return list(merged.values())
 
 
+def build_session_counts(
+    day: dt.date, prompt_rows: list[Row], tool_rows: list[Row], error_rows: list[Row]
+) -> list[Row]:
+    """One row per session: the prompts, tool calls and API errors of `day` alone."""
+    merged: dict[str, Row] = {}
+    for field, rows in (
+        ("prompts", prompt_rows), ("tool_calls", tool_rows), ("api_errors", error_rows)
+    ):
+        for r in rows:
+            sid = _session_id_of(r)
+            if not sid:
+                continue
+            row = merged.setdefault(
+                sid,
+                {"date": day, "session_id": sid, "prompts": 0, "tool_calls": 0, "api_errors": 0},
+            )
+            row[field] += _int(r.get(field))
+    return list(merged.values())
+
+
 def build_session_activity(day: dt.date, rows: list[Row]) -> list[Row]:
     """One row per session for `day`: `user` and `cli` active-time seconds, rounded."""
     seconds: dict[str, dict[str, float]] = {}

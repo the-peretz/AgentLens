@@ -101,6 +101,8 @@ Rollups work on completed UTC days, so `--date` refuses today and later dates. O
 - **Partial answers fail the job.** A job fails when the service returns a result or scan limit warning, or as many rows as the 50,000-row query limit.
 - **`--retry-failed`** runs only the jobs recorded as failed, each on the day it failed.
 
+Sessions resumed on later days add up their prompts, tool calls and API errors per day. Days rolled up before this was introduced have no per-day counts, and their sessions keep the stored totals. To fill them in for days the telemetry service still holds, run `python -m app.rollup --backfill 30 --only session_breakdown`, with the range matched to its retention. Days it no longer holds are reported as failed and stay unchanged.
+
 Use the [sample crontab](../scripts/jobs.crontab) for nightly rollups. Adjust the checkout path and use a UTC scheduler. Rollup scheduling is separate from the opt-in report scheduler. Today, recent sessions, span timelines and skill flows query the telemetry service directly. Historical views read PostgreSQL. Configure `JIRA_BASE_URL` and comma-separated `JIRA_PROJECT_KEYS` to link ticket keys.
 
 ### Available analytics

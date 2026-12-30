@@ -33,6 +33,7 @@ from app.models import (
     DailyOrgUsage,
     DailyRepoImpactStats,
     DailyRepoStats,
+    DailySessionCounts,
     DailySkillStats,
     DailySkillTokenStats,
     DailySubagentModelStats,
@@ -250,6 +251,32 @@ def _apply_session_metrics(existing: SessionSummary, metrics: dict) -> bool:
     return changed
 
 
+def _assign_summary_counts(db: Session, session_ids: set[str]) -> None:
+    """Raise each summary's counters to the totals of its per-day rows.
+
+    Never lowers one: a session with days from before these rows were kept has
+    only some of them, so the stored value can be the larger one.
+    """
+    db.flush()
+    ids = sorted(session_ids)
+    c = DailySessionCounts
+    for i in range(0, len(ids), _IN_CHUNK):
+        totals = db.execute(
+            select(
+                c.session_id,
+                func.sum(c.prompts).label("prompts"),
+                func.sum(c.tool_calls).label("tool_calls"),
+                func.sum(c.api_errors).label("api_errors"),
+            )
+            .where(c.session_id.in_(ids[i : i + _IN_CHUNK]))
+            .group_by(c.session_id)
+        ).mappings()
+        for row in totals:
+            summary = db.get(SessionSummary, row["session_id"])
+            if summary is not None:
+                _apply_session_metrics(summary, dict(row))
+
+
 def _sweep_unfinished_sessions(db: Session, day: dt.date, client: QueryClient) -> int:
     """Re-resolve sessions from earlier days that still have no `ended_at`.
 
@@ -341,6 +368,12 @@ def _build_jobs(
     def session_breakdown_job() -> int:
         usage = agg.build_session_model_usage(day, run(q.q_session_model_usage()))
         activity = agg.build_session_activity(day, run(q.q_session_active_time()))
+        counts = agg.build_session_counts(
+            day,
+            prompt_rows=run(q.q_session_prompts()),
+            tool_rows=run(q.q_session_tools()),
+            error_rows=run(q.q_session_errors()),
+        )
         previous_ids = set(
             db.execute(
                 select(SessionModelUsage.session_id).where(SessionModelUsage.date == day)
@@ -348,7 +381,9 @@ def _build_jobs(
         )
         n = replace(db, SessionModelUsage, day, usage)
         n += replace(db, SessionActivity, day, activity)
+        n += replace(db, DailySessionCounts, day, counts)
         _assign_summary_costs(db, previous_ids | {r["session_id"] for r in usage})
+        _assign_summary_counts(db, {r["session_id"] for r in counts})
         return n
 
     def sessions_job() -> int:
