@@ -1,6 +1,7 @@
 """The "How this skill operates" graph — a skill's model/tool/MCP/repo fan-out."""
 
 import datetime as dt
+import hashlib
 import logging
 from concurrent.futures import ThreadPoolExecutor
 
@@ -9,6 +10,9 @@ from app.coralogix import queries as q
 from app.coralogix.client import DataPrimeClient
 
 _MAX_CONCURRENT_QUERIES = 6
+
+# Two queries per TURN_BATCH turns: 11 per card, within the provider's 30 a minute.
+MAX_SAMPLED_TURNS = 5 * q.TURN_BATCH
 
 log = logging.getLogger(__name__)
 
@@ -87,10 +91,13 @@ def skill_flow(
         if not turn_ids:
             return None
 
-        sorted_turn_ids = sorted(turn_ids)
+        # Hash order: a sample that is stable between requests and unrelated to time.
+        sampled = sorted(
+            map(q.safe_prompt_id, turn_ids),
+            key=lambda turn: hashlib.sha256(turn.encode()).digest(),
+        )[:MAX_SAMPLED_TURNS]
         batches = [
-            sorted_turn_ids[i : i + q.TURN_BATCH]
-            for i in range(0, len(sorted_turn_ids), q.TURN_BATCH)
+            sampled[i : i + q.TURN_BATCH] for i in range(0, len(sampled), q.TURN_BATCH)
         ]
 
         with ThreadPoolExecutor(max_workers=_MAX_CONCURRENT_QUERIES) as pool:
@@ -106,8 +113,9 @@ def skill_flow(
             len(batch_rows) >= limit for batch_rows in (*tool_batches, *model_batches)
         )
 
-        truncated = len(turn_rows) >= limit or batch_saturated
-        if truncated:
+        saturated = len(turn_rows) >= limit or batch_saturated
+        truncated = saturated or len(sampled) < len(turn_ids)
+        if saturated:
             log.warning(
                 "skill_flow hit the row limit for %s (limit=%d) — graph is partial",
                 skill_name,

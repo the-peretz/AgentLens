@@ -2,7 +2,9 @@ import datetime as dt
 import json
 import logging
 import random
+import threading
 import time
+from collections import deque
 
 import httpx
 
@@ -18,6 +20,11 @@ MAX_BACKOFF_SECONDS = 20.0
 RETRY_AFTER_MAX_SECONDS = 120.0
 
 MIN_QUERY_INTERVAL_SECONDS = 2.0
+
+# Interactive callers skip the fixed pause and are held to a rolling minute instead,
+# below the provider's 30 direct queries. A page gives up rather than wait longer.
+LIVE_QUERIES_PER_MINUTE = 28
+MAX_SLOT_WAIT_SECONDS = 20.0
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 
@@ -71,10 +78,16 @@ class DataPrimeClient:
         url: str,
         timeout: float = 60.0,
         transport: httpx.BaseTransport | None = None,
+        min_interval: float = MIN_QUERY_INTERVAL_SECONDS,
+        per_minute: int | None = None,
     ) -> None:
         self._configured = bool(api_key.strip())
         self._url = url
         self._last_request_at: float | None = None
+        self._min_interval = min_interval
+        self._per_minute = per_minute
+        self._sent: deque[float] = deque()
+        self._slot_lock = threading.Lock()
         self._http = httpx.Client(
             headers={"Authorization": f"Bearer {api_key}"},
             timeout=timeout,
@@ -92,9 +105,26 @@ class DataPrimeClient:
         if self._last_request_at is None:
             return
         elapsed = time.monotonic() - self._last_request_at
-        remaining = MIN_QUERY_INTERVAL_SECONDS - elapsed
+        remaining = self._min_interval - elapsed
         if remaining > 0:
             _sleep(remaining)
+
+    def _take_slot(self) -> None:
+        """Count one request against the rolling minute, waiting for room if needed."""
+        if self._per_minute is None:
+            return
+        while True:
+            with self._slot_lock:
+                now = time.monotonic()
+                while self._sent and now - self._sent[0] >= 60:
+                    self._sent.popleft()
+                if len(self._sent) < self._per_minute:
+                    self._sent.append(now)
+                    return
+                wait = self._sent[0] + 60 - now
+            if wait > MAX_SLOT_WAIT_SECONDS:
+                raise CoralogixError("The telemetry query limit for this minute is used up")
+            _sleep(wait)
 
     def _post_with_retry(self, body: dict) -> httpx.Response:
         """POST the query body, retrying transient failures with backoff.
@@ -110,6 +140,7 @@ class DataPrimeClient:
         self._pace()
         last_resp: httpx.Response | None = None
         for attempt in range(1, MAX_ATTEMPTS + 1):
+            self._take_slot()
             try:
                 self._last_request_at = time.monotonic()
                 resp = self._http.post(self._url, json=body)

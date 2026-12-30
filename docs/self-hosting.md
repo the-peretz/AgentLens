@@ -95,7 +95,7 @@ For detailed historical views, AgentLens queries existing Coralogix data. It doe
 ./scripts/team exec -T api python -m app.rollup --backfill 3 --retry-failed
 ```
 
-Use the [sample crontab](../scripts/jobs.crontab) for nightly rollups. Adjust the checkout path and use a UTC scheduler. Rollup scheduling is separate from the opt-in report scheduler. Today, recent sessions, span timelines and skill flows query the telemetry service directly. Historical views read PostgreSQL. Configure `JIRA_BASE_URL` and comma-separated `JIRA_PROJECT_KEYS` to link ticket keys.
+Use the [sample crontab](../scripts/jobs.crontab) for nightly rollups. Adjust the checkout path and use a UTC scheduler. Rollup scheduling is separate from the opt-in report scheduler. Today, recent sessions, span timelines and skill flows query the telemetry service directly. Historical views read PostgreSQL. Dashboard pages send at most 28 telemetry queries a minute, below the 30 direct queries Coralogix allows, and report live data as unavailable rather than wait long for a free slot. Nightly rollups keep a two-second pause between queries; running one while people browse shares the same provider limit. A skill flow for more than 200 turns samples 200 of them and is marked as partial. The server keeps at most 100 cached answers. Configure `JIRA_BASE_URL` and comma-separated `JIRA_PROJECT_KEYS` to link ticket keys.
 
 ### Available analytics
 
@@ -107,7 +107,7 @@ On team deployments, AgentLens uses retained PostgreSQL records to decide which 
 
 Dashboard downloads request measured columns where supported. Existing export API clients keep the default schema unless they supply `measured_only=true`. Role restrictions apply in both cases. The source for an optional value matters. For example, user-level cost totals alone cannot demonstrate the session-level cost behind a pull request.
 
-After a backfill or retention cleanup, allow up to a minute for the server cache to expire, then reload. Active tabs also check every five minutes. These display choices do not change API permissions.
+After new native telemetry, a backfill or retention cleanup, allow up to a minute for the server cache to expire, then reload. Active tabs also check every five minutes. These display choices do not change API permissions.
 
 ### Data freshness and budget alerts
 
