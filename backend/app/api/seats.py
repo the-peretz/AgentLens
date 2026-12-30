@@ -22,14 +22,14 @@ admin_router = APIRouter(
 
 
 @admin_router.post("/upload")
-async def upload(
+def upload(
     file: UploadFile,
     org_name: str = Form(),
     org_uuid: str | None = Form(default=None),
     commit: bool = Form(default=False),
     db: Session = Depends(get_db),
 ) -> dict:
-    text = (await file.read()).decode("utf-8-sig")
+    text = file.file.read().decode("utf-8-sig")
     try:
         rows = parse_members_csv(text)
     except SeatCsvError as exc:

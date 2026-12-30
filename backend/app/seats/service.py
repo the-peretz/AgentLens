@@ -1,17 +1,26 @@
 import datetime as dt
 import uuid
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import MemberSnapshot, OrgMember
 from app.seats.parser import CANONICAL_COLUMNS, canonical
 from app.seats.teams import all_current_teams, representative
 
+# Advisory lock key. Retention cleanup and rollups use the neighbouring keys.
+ROSTER_IMPORT_LOCK = 473180253
+
+
+def lock_roster_imports(db: Session) -> None:
+    """Make roster imports take turns until commit, as they write shared rows."""
+    db.execute(select(func.pg_advisory_xact_lock(ROSTER_IMPORT_LOCK)))
+
 
 def import_members(
     db: Session, rows: list[dict], org_name: str, uploaded_at: dt.datetime
 ) -> dict:
+    lock_roster_imports(db)
     upload_id = str(uuid.uuid4())
     new = updated = 0
     rows = [

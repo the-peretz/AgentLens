@@ -72,6 +72,8 @@ COUNTERS = {
     "commit.count": "commits",
     "code_edit_tool.decision": "tool_decisions",
 }
+# Standard Claude metrics that no measure uses. Skipped, not counted as rejected.
+UNUSED_METRICS = {"claude_code.active_time.total"}
 TOKEN_TYPES = {
     "input": "input_tokens",
     "output": "output_tokens",
@@ -278,6 +280,8 @@ def normalize(signal: str, body: bytes, media: str, compressed: bool, limit: int
                     points = (item,)
                 if len(rows) + rejected + len(points) > MAX_RECORDS:
                     raise TooLarge
+                if signal == "metrics" and item.name in UNUSED_METRICS:
+                    continue
                 for point in points:
                     try:
                         rows.append(

@@ -59,7 +59,7 @@ class QueryRejected(ValueError):
     module, so the reverse import would be a cycle), and there is no need
     for one -- `_guard_unexpected_errors` in server.py catches
     `(ToolInputError, QueryRejected)` explicitly, so a rejected query's
-    reason still reaches the caller unchanged (the model needs to know WHY
+    reason still reaches the caller (the model needs to know WHY
     to correct itself), while anything else raised out of the tool body
     (e.g. CoralogixError) is still genericized.
     """
