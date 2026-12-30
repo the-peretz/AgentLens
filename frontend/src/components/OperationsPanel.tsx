@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { useTelemetry } from "../lib/telemetry";
 import { useOperations } from "../api/hooks";
 import type { OperationsResponse } from "../api/types";
@@ -27,7 +28,7 @@ function Budget({ budget }: Pick<OperationsResponse, "budget">) {
       ) : state === "off" ? (
         <>
           <p>{fmtUsd(spent)} spent · Budget off</p>
-          <p>Set <code>MONTHLY_CLI_BUDGET_USD</code> in team.env to enable warnings.</p>
+          <p>Set a budget for CLI rollups on the <Link to="/workspace" className="text-accent">Workspace page</Link> to enable warnings.</p>
         </>
       ) : (
         <>

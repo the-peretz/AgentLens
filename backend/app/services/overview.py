@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 from app.cache import TTLCache
 from app.coralogix import queries as q
 from app.coralogix.client import DataPrimeClient
-from app.models import DailyCoworkUserStats, DailyModelStats, DailySkillStats, DailyUserStats
+from app.models import (
+    DailyCoworkUserStats,
+    DailyModelStats,
+    DailySkillStats,
+    DailyUserStats,
+    RollupRun,
+)
 from app.rollup.aggregate import _num
 from app.services.costs import daily_costs
 from app.services.skills_agg import totals_by
@@ -51,6 +57,26 @@ def overview_stats(
     month_start = today.replace(day=1)
     prev_month_end = month_start - dt.timedelta(days=1)
     prev_month_start = prev_month_end.replace(day=1)
+    # Compare like with like: as many days of the previous month as are rolled up
+    # in this one. Rollups can lag, so yesterday may still be missing. This is
+    # company-wide, whatever the group filter. A quiet day has a run record but
+    # no rows; data seeded without run records has only the rows.
+    last_possible = min(until, today - dt.timedelta(days=1))
+    last_run = db.scalar(
+        select(func.max(RollupRun.run_date)).where(
+            RollupRun.job == "users",
+            RollupRun.status == "completed",
+            RollupRun.run_date <= last_possible,
+        )
+    )
+    last_data = db.scalar(
+        select(func.max(DailyUserStats.date)).where(DailyUserStats.date <= last_possible)
+    )
+    last_rolled_up = max(filter(None, (last_run, last_data)), default=prev_month_end)
+    days_completed = (last_rolled_up - month_start).days + 1
+    prev_month_end = min(
+        prev_month_end, prev_month_start + dt.timedelta(days=days_completed - 1)
+    )
 
     def active_since(d: dt.date) -> int:
         return db.execute(

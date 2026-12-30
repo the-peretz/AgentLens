@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Calendar } from "lucide-react";
-import type { DateRange } from "../../lib/useDateRange";
+import { presetRange, type DateRange } from "../../lib/useDateRange";
 
 const PRESETS = [7, 14, 30, 90];
 
@@ -23,12 +23,8 @@ function matchesPreset(
   range: Pick<DateRange, "from" | "to">,
   days: number,
 ): boolean {
-  const to = new Date();
-  const from = new Date(to);
-  from.setDate(from.getDate() - days);
-  const toIso = (d: Date) =>
-    `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  return range.from === toIso(from) && range.to === toIso(to);
+  const preset = presetRange(days);
+  return range.from === preset.from && range.to === preset.to;
 }
 
 export interface DateRangePickerProps {

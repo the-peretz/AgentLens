@@ -494,7 +494,7 @@ def test_pull_request_search_truncated(page, demo):
     [
         ("warning", 80, "$20.00 remaining"),
         ("reached", 105, "$5.00 over"),
-        ("off", 80, "MONTHLY_CLI_BUDGET_USD"),
+        ("off", 80, "Workspace page"),
     ],
 )
 def test_operations_budget(page, state, spent, result):

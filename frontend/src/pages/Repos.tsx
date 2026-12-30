@@ -327,6 +327,13 @@ export function Repos() {
         ) : context.data.files.length === 0 ? (
           <EmptyState label="No context files loaded in range" />
         ) : (
+          <>
+          {context.data.total > context.data.files.length && (
+            <p className="px-3.5 py-2 text-[11.5px] text-faint">
+              Showing the {context.data.files.length} most loaded of{" "}
+              {context.data.total.toLocaleString("en-US")} files
+            </p>
+          )}
           <DataTable
             ariaLabel="Context files loaded fleet-wide"
             className="[&>div]:rounded-none [&>div]:border-0"
@@ -336,6 +343,7 @@ export function Repos() {
             pageSize={25}
             rowKey={(file) => `${file.file_path}:${file.memory_type}`}
           />
+          </>
         )}
       </Section>}
     </div>
