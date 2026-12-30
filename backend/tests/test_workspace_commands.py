@@ -191,6 +191,33 @@ def test_server_still_refuses_a_path():
         )
 
 
+def server_settings(public_base_url):
+    return Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://user:pw@localhost/agentlens",
+        public_base_url=public_base_url,
+        oidc_issuer_url="https://id.example.org",
+        oidc_email_domain="example.org",
+    )
+
+
+@pytest.mark.parametrize(
+    ("entered", "stored"),
+    [
+        ("https://[2001:0DB8:0000:0000:0000:0000:0000:0001]:443", "https://[2001:db8::1]"),
+        ("https://[0:0:0:0:0:0:0:1]:8443", "https://[::1]:8443"),
+    ],
+)
+def test_ipv6_address_is_stored_compressed(entered, stored):
+    assert server_settings(entered).public_base_url == stored
+
+
+@pytest.mark.parametrize("host", ["b\u00fccher.example.org", "\u212aey.example.org"])
+def test_non_ascii_host_is_refused(host):
+    with pytest.raises(ValidationError, match="xn--"):
+        server_settings(f"https://{host}")
+
+
 def test_multiprovider_license_link_resolves():
     readme = ROOT / "examples/multiprovider/README.md"
     links = [part.split('"')[0] for part in readme.read_text().split('href="')[1:]]

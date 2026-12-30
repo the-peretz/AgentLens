@@ -1,3 +1,4 @@
+import ipaddress
 import re
 import sys
 from decimal import Decimal
@@ -125,9 +126,15 @@ class Settings(BaseSettings):
                         or (name == "public_base_url" and parsed.path)):
                     raise ValueError(f"Invalid HTTPS setting for {name}")
                 if name == "public_base_url":
+                    if not parsed.netloc.isascii():
+                        raise ValueError(
+                            "public_base_url needs an ASCII host: use its xn-- form"
+                        )
                     # Browsers send Origin with a lowercase host and no default port, and
                     # origin checks compare text.
-                    host = f"[{parsed.hostname}]" if ":" in parsed.hostname else parsed.hostname
+                    host = parsed.hostname
+                    if ":" in host:
+                        host = f"[{ipaddress.ip_address(host).compressed}]"
                     port = "" if parsed.port in (None, 443) else f":{parsed.port}"
                     self.public_base_url = f"https://{host}{port}"
             if not re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+", self.oidc_email_domain):

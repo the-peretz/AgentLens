@@ -104,6 +104,8 @@ Set `MCP_ENABLED=true` and `MCP_BEARER_TOKEN`. Configure a client for Streamable
 
 For individual OAuth sign-in, keep the static token configured and enable `MCP_OAUTH_ENABLED=true`. Register a second redirect URI ending in `/oauth/callback` on the same IdP client. Set `MCP_OAUTH_ENCRYPTION_KEY` to a fresh URL-safe base64 encoding of 32 random bytes. Use a separate key from the cookie secret. The provider must support RS256 ID tokens, verified email claims, PKCE and offline access. Client registration accepts loopback redirect URIs. Preserve the discovery, register, authorize, token, callback and revoke routes in the reverse proxy. Do not cache responses on these paths.
 
+**Upgrading:** AgentLens now uses `PUBLIC_BASE_URL` in the spelling browsers send: a lowercase host, no `:443` and compressed IPv6. A host with non-ASCII characters is refused, so use its `xn--` form. If your value had capitals or `:443` and MCP OAuth is on, change it to the normalised spelling and check the callback registered at the identity provider.
+
 | Tool group | Names |
 | --- | --- |
 | Activity | `query_usage`, `get_user_activity`, `list_sessions`, `get_findings` |
