@@ -12,6 +12,7 @@ from cryptography.fernet import Fernet
 from mcp.server.auth.middleware.auth_context import get_access_token
 from mcp.server.auth.settings import AuthSettings, ClientRegistrationOptions, RevocationOptions
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import AnyHttpUrl
 from sqlalchemy.orm import Session, sessionmaker
 from starlette.requests import Request
@@ -86,8 +87,8 @@ class ToolInputError(ValueError):
 
     Every tool body raises THIS (never a bare `ValueError`) for its expected
     failure modes -- a malformed date, an inverted range, an out-of-bounds
-    limit, an unknown user. `_guard_unexpected_errors` lets these through to
-    the client unchanged and converts anything else (an `OperationalError`
+    limit, an unknown user. `_guard_unexpected_errors` passes their message on
+    to the client and replaces that of anything else (an `OperationalError`
     from a dead DB, a `KeyError`, ...) into a generic message.
 
     Subclassing `ValueError` rather than inventing an unrelated exception
@@ -144,8 +145,9 @@ def _guard_unexpected_errors[**P, T: dict](
             result = await anyio.to_thread.run_sync(
                 functools.partial(fn, *args, **kwargs), limiter=_TOOL_THREADS
             )
-        except (ToolInputError, QueryRejected):
-            raise
+        except (ToolInputError, QueryRejected) as exc:
+            # The SDK only passes on the text of its own ToolError.
+            raise ToolError(str(exc)) from exc
         except Exception:
             correlation_id = uuid.uuid4().hex[:12]
             log.exception(
@@ -153,7 +155,7 @@ def _guard_unexpected_errors[**P, T: dict](
                 fn.__name__,
                 correlation_id,
             )
-            raise RuntimeError(
+            raise ToolError(
                 "internal error handling this tool call; if this persists, report "
                 f"correlation id {correlation_id} to an operator"
             ) from None
