@@ -723,6 +723,7 @@ export interface MultiSeatPerson {
 export interface MultiSeatResponse {
   as_of: string;
   data_through: string | null;
+  history_days: number;
   idle_days: number;
   low_share_pct: number;
   summary: { people: number; removable: number; recoverable_usd_month: number };

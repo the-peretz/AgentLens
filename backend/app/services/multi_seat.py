@@ -38,11 +38,14 @@ def _build_report(
         raise ValueError("idle_days must be between 1 and 90")
     if not 0 <= low_share_pct <= 100:
         raise ValueError("low_share_pct must be between 0 and 100")
-    data_through = db.execute(select(func.max(DailyOrgUsage.date))).scalar_one()
+    first_date, data_through = db.execute(
+        select(func.min(DailyOrgUsage.date), func.max(DailyOrgUsage.date))
+    ).one()
     if data_through is None:
         return {
             "as_of": as_of.isoformat(),
             "data_through": None,
+            "history_days": 0,
             "idle_days": idle_days,
             "low_share_pct": low_share_pct,
             "summary": {"people": 0, "removable": 0, "recoverable_usd_month": 0.0},
@@ -51,6 +54,8 @@ def _build_report(
             "people": [],
         }
     ref = min(as_of, data_through)
+    # Usage is read over 90 days at most; a young or trimmed history is shorter.
+    history_days = max(0, min((ref - first_date).days + 1, 90))
     recent = _usage_rows(db, ref, 90)
     recent30 = [r for r in recent if r.date > ref - dt.timedelta(days=30)]
     names = org_names(db)
@@ -186,7 +191,7 @@ def _build_report(
                     reason = "no longer on this team"
                 elif last is None and oid in held_orgs:
                     verdict = "remove_never_used"
-                    reason = "no usage in the last 90 days"
+                    reason = f"no usage in the last {history_days} days"
                 elif last is not None:
                     verdict = "remove_idle"
                     reason = f"last used {(ref - last).days} days ago"
@@ -196,7 +201,7 @@ def _build_report(
                 reason = "org not in the extension mapping"
             elif seat_membership is not None and last is None:
                 verdict = "remove_never_used"
-                reason = "no usage in the last 90 days"
+                reason = f"no usage in the last {history_days} days"
             elif seat_membership is None and oid in held_orgs:
                 reason = "no longer on this team"
             elif last is not None and (ref - last).days > idle_days:
@@ -212,6 +217,9 @@ def _build_report(
                     if limit_count
                     else f"{share:.1f}% of usage"
                 )
+            if history_days < idle_days and verdict and verdict.startswith("remove_"):
+                verdict = None
+                reason = f"only {history_days} days of history, {idle_days} needed"
             if desktop_only:
                 suffix = "(Desktop limits not collected)"
                 reason = f"{reason} {suffix}" if reason else suffix
@@ -257,6 +265,7 @@ def _build_report(
     return {
         "as_of": as_of.isoformat(),
         "data_through": data_through.isoformat(),
+        "history_days": history_days,
         "idle_days": idle_days,
         "low_share_pct": low_share_pct,
         "summary": {

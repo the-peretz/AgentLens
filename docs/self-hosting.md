@@ -214,6 +214,8 @@ VALUES ('YOUR_CHANNEL_ID', '0 14 * * 1', true, '{}');
 
 The weekly digest compares the last seven completed UTC days with the seven before them. Today is left out.
 
+The second-seat report gives no removal verdict until the stored usage history covers `MULTI_SEAT_IDLE_DAYS`. With retention on, set `RETENTION_DAYS` higher than that value (at least one day more), or second seats are never marked for removal.
+
 Set `SEAT_REVOCATION_CHANNEL` for the separate daily seat report. Preview messages with `./scripts/team exec -T api python -m app.integrations.slack --dry-run` and `./scripts/team exec -T api python -m app.integrations.slack.seat_revocation --dry-run` before scheduling delivery. Scheduled messages can contain user identities and financial details.
 
 ## Deployment status
