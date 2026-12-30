@@ -492,3 +492,45 @@ def test_board_uses_command_dates_only_for_command_checks(client, database, clea
         command = next(f for f in body["findings"] if f["rule"] == "credential_plus_network")
         assert command["id"].endswith(str(old))
         assert {"curl", "openssl"} <= set(body["heatmap"]["families"])
+
+
+# --- ordering for viewers without cost access -----------------------------------
+
+
+def cost_records():
+    day = TODAY - dt.timedelta(days=1)
+    # Cost order is bob, cy, ann; request order is the reverse, with a tie on names.
+    people = (("bob", 90.0, 1), ("cy", 50.0, 5), ("ann", 10.0, 9), ("abe", 1.0, 5))
+    records = []
+    for name, cost, requests in people:
+        records += [
+            m.DailyCoworkUserStats(
+                date=day, user_email=f"{name}@example.org", cost_usd=cost, requests=requests
+            ),
+            m.DailyCoworkModelStats(date=day, model=name, cost_usd=cost, requests=requests),
+            m.DailyModelStats(date=day, model=name, cost_usd=cost, requests=requests),
+            m.DailyCoworkMcpToolStats(
+                date=day, server_name="docs", tool_name=name, cost_usd=cost, calls=requests
+            ),
+        ]
+    return records
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected"),
+    [(MEMBER, ["ann", "abe", "cy", "bob"]), (ADMIN, ["bob", "cy", "ann", "abe"])],
+)
+def test_list_order_follows_what_the_viewer_can_see(client, database, headers, expected):
+    day = TODAY - dt.timedelta(days=1)
+    window = {"from": str(day), "to": str(day)}
+
+    def get(path):
+        response = client.get(path, headers=headers, params=window)
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    with rows(database, *cost_records()):
+        assert [u["user_email"].split("@")[0] for u in get("/api/cowork/users")] == expected
+        assert [r["model"] for r in get("/api/cowork/models")] == expected
+        assert [t["tool_name"] for t in get("/api/cowork/mcp")["tools"]] == expected
+        assert [r["model"] for r in get("/api/overview")["top_models"]] == expected
