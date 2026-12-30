@@ -216,6 +216,8 @@ The weekly digest compares the last seven completed UTC days with the seven befo
 
 The second-seat report gives no removal verdict until the stored usage history covers `MULTI_SEAT_IDLE_DAYS`. With retention on, set `RETENTION_DAYS` higher than that value (at least one day more), or second seats are never marked for removal.
 
+The **New** mark and the weekly digest compare with an earlier day, and that comparison does not require the full history. A short retention window therefore does not announce the same seats again. Seats that already qualify when the history first becomes long enough are listed in the report but not announced as new.
+
 Set `SEAT_REVOCATION_CHANNEL` for the separate daily seat report. Preview messages with `./scripts/team exec -T api python -m app.integrations.slack --dry-run` and `./scripts/team exec -T api python -m app.integrations.slack.seat_revocation --dry-run` before scheduling delivery. Scheduled messages can contain user identities and financial details.
 
 ## Deployment status

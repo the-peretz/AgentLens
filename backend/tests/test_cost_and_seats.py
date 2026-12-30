@@ -288,3 +288,37 @@ def test_pending_invite_does_not_replace_active_seat(db):
     assert summary["seat_cost_usd"] == 25
     member = db.scalars(select(m.OrgMember)).one()
     assert (member.status, member.seat_tier, member.org_name) == ("active", "standard", "Alpha")
+
+
+@pytest.mark.parametrize("history_days", [21, 25, 28])
+def test_short_history_does_not_announce_the_same_seat_again(db, history_days):
+    """A retention window trims history, so earlier comparison days have even less of it."""
+    from app.services.multi_seat import multi_seat_report, new_removable_seats
+
+    last = two_teams_with_usage(db, history_days)
+    report = multi_seat_report(db, last, 21, 5)
+    second = next(s for s in report["people"][0]["seats"] if s["role"] == "second")
+    assert (second["verdict"], second["is_new"]) == ("remove_never_used", False)
+    assert new_removable_seats(db, last, 21, 5) == []  # daily
+    assert new_removable_seats(db, last, 21, 5, since=last - 7 * DAY) == []  # weekly digest
+
+
+def test_seat_that_turns_idle_is_announced_with_short_history(db):
+    from app.services.multi_seat import multi_seat_report, new_removable_seats
+
+    last = two_teams_with_usage(db, 25)
+    used = last - 22 * DAY
+    stamp = dt.datetime.combine(used, dt.time())
+    db.add(
+        m.DailyOrgUsage(
+            date=used, user_email=ALICE, org_id="org-2", requests=5, cost_usd=20,
+            first_ts=stamp, last_ts=stamp,
+        )
+    )
+    db.commit()
+    report = multi_seat_report(db, last, 21, 5)
+    second = next(s for s in report["people"][0]["seats"] if s["role"] == "second")
+    assert (second["verdict"], second["is_new"]) == ("remove_idle", True)
+    for since in (None, last - 7 * DAY):
+        seats = new_removable_seats(db, last, 21, 5, since=since)
+        assert [seat["org_id"] for seat in seats] == ["org-2"]

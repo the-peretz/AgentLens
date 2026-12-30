@@ -32,8 +32,13 @@ def _switch_rows(db: Session, ref: dt.date) -> list[OrgSwitch]:
 
 
 def _build_report(
-    db: Session, as_of: dt.date, idle_days: int, low_share_pct: float, detect_new: bool = True
+    db: Session, as_of: dt.date, idle_days: int, low_share_pct: float, comparison: bool = False
 ) -> dict:
+    """`comparison` builds the earlier report that new verdicts are told apart from.
+
+    It skips the history requirement: with a trimmed history it would otherwise
+    have no verdicts, and every current one would look new.
+    """
     if not 1 <= idle_days <= 90:
         raise ValueError("idle_days must be between 1 and 90")
     if not 0 <= low_share_pct <= 100:
@@ -121,8 +126,10 @@ def _build_report(
         counts[1] += int(bool(switch.limit_driven))
 
     prior_removable: set[tuple[str, str]] = set()
-    if detect_new:
-        prior = _build_report(db, ref - dt.timedelta(days=1), idle_days, low_share_pct, False)
+    if not comparison:
+        prior = _build_report(
+            db, ref - dt.timedelta(days=1), idle_days, low_share_pct, comparison=True
+        )
         prior_removable = {
             (person["email"], seat["org_id"])
             for person in prior["people"]
@@ -217,7 +224,8 @@ def _build_report(
                     if limit_count
                     else f"{share:.1f}% of usage"
                 )
-            if history_days < idle_days and verdict and verdict.startswith("remove_"):
+            too_short = not comparison and history_days < idle_days
+            if too_short and verdict and verdict.startswith("remove_"):
                 verdict = None
                 reason = f"only {history_days} days of history, {idle_days} needed"
             if desktop_only:
@@ -290,9 +298,9 @@ def new_removable_seats(
     report = multi_seat_report(db, as_of, idle_days, low_share_pct)
     data_through = report.get("data_through")
     ref = min(as_of, dt.date.fromisoformat(data_through)) if data_through else as_of
-    previous = multi_seat_report(
+    previous = _build_report(
         db, since if since is not None else ref - dt.timedelta(days=1),
-        idle_days, low_share_pct,
+        idle_days, low_share_pct, comparison=True,
     )
     previous_removable = {
         (person["email"], seat["org_id"])
