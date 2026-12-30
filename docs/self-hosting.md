@@ -123,7 +123,7 @@ For new deployments set the limit under **Connections → Team sign-in** before 
 MONTHLY_CLI_BUDGET_USD=1000
 ```
 
-The default of zero disables budget alerts. A budget never stops usage. Automatic delivery requires separate opt-in.
+The default of zero disables budget alerts. Once an admin saves the **Workspace** form with **CLI rollups** as the spend source, the budget saved there replaces this setting on Overview, even if it is zero. Change it on that page from then on. A budget never stops usage. Automatic delivery requires separate opt-in.
 
 ## Workspace automation
 

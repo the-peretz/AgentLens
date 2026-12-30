@@ -197,3 +197,14 @@ def test_context_files_table_says_it_is_cut_off(page):  # noqa: F811
     ))
     page.goto("http://localhost/repos")
     expect(page.get_by_text("Showing the 200 most loaded of 1,250 files")).to_be_visible()
+
+
+def test_budget_off_points_to_the_workspace_page(page, demo):  # noqa: F811
+    patch_json(page, demo, "**/api/overview/operations", lambda data: data.update(
+        budget={"state": "off", "spent_usd": 870, "limit_usd": 0}
+    ))
+    page.goto("http://localhost/")
+    panel = page.get_by_label("Operations")
+    expect(panel).to_contain_text("Budget off")
+    expect(panel).not_to_contain_text("MONTHLY_CLI_BUDGET_USD")
+    expect(panel.get_by_role("link", name="Workspace page")).to_have_attribute("href", "/workspace")
