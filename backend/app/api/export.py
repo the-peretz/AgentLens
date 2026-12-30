@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -205,12 +206,19 @@ def _visible(columns: Sequence[Column], principal: Principal) -> Sequence[Column
     return [c for c in columns if not REDACT_KEY_PATTERN.search(c.key)]
 
 
+def _for_spreadsheet(columns: Sequence[Column]) -> Sequence[Column]:
+    return [replace(column, spreadsheet_safe=True) for column in columns]
+
+
 def _dashboard_columns(
     columns: Sequence[Column], principal: Principal, db: Session, measured_only: bool, prefix: str
 ) -> Sequence[Column]:
     """Keep the public export schema stable unless a dashboard requests measured fields."""
     visible = _visible(columns, principal)
-    if not measured_only or get_settings().agentlens_demo:
+    if not measured_only:
+        return visible
+    visible = _for_spreadsheet(visible)
+    if get_settings().agentlens_demo:
         return visible
     signals = set(available_signals(db, admin=_principal_is_admin(principal)))
     measured = {
@@ -411,4 +419,6 @@ def export_subagents(
         columns = _dashboard_columns(columns, principal, db, measured_only, "subagent-")
     else:
         columns = _visible(columns, principal)
+        if measured_only:
+            columns = _for_spreadsheet(columns)
     return _stream(payload[key], columns, f"subagents-{view}", rng, format)

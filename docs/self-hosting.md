@@ -111,6 +111,8 @@ On team deployments, AgentLens uses retained PostgreSQL records to decide which 
 
 Dashboard downloads request measured columns where supported. Existing export API clients keep the default schema unless they supply `measured_only=true`. Role restrictions apply in both cases. The source for an optional value matters. For example, user-level cost totals alone cannot demonstrate the session-level cost behind a pull request.
 
+CSV files downloaded from the dashboard, including requests with `measured_only=true`, put an apostrophe before text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return, so a spreadsheet shows it as text. Numbers are unchanged. API exports without `measured_only=true`, and all JSON exports, keep exact values for scripts. Import those as data, not as formulas, before opening them in a spreadsheet.
+
 After a backfill or retention cleanup, allow up to a minute for the server cache to expire, then reload. Active tabs also check every five minutes. These display choices do not change API permissions.
 
 ### Data freshness and budget alerts

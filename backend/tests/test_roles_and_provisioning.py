@@ -3,6 +3,7 @@
 import csv
 import datetime as dt
 import io
+import os
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
@@ -11,7 +12,7 @@ from urllib.parse import urlsplit
 import pytest
 from fastapi.testclient import TestClient
 from playwright.sync_api import sync_playwright
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 from sqlalchemy.orm import Session
 
 from app import models as m
@@ -534,3 +535,92 @@ def test_list_order_follows_what_the_viewer_can_see(client, database, headers, e
         assert [r["model"] for r in get("/api/cowork/models")] == expected
         assert [t["tool_name"] for t in get("/api/cowork/mcp")["tools"]] == expected
         assert [r["model"] for r in get("/api/overview")["top_models"]] == expected
+
+
+# --- downloads -----------------------------------------------------------------
+
+LEADING = ["=1+1", "+1+1", "-1+1", "@cell", "\tcell", "\rcell"]
+
+
+def parse(text):
+    return list(csv.reader(io.StringIO(text, newline="")))
+
+
+def test_spreadsheet_columns_keep_text_as_text_and_numbers_as_numbers():
+    columns = [Column("name", spreadsheet_safe=True), Column("value", spreadsheet_safe=True)]
+    data = [{"name": name, "value": -2.5} for name in [*LEADING, "plain"]]
+    parsed = parse("".join(csv_stream(data, columns)))[1:]
+    assert [r[0] for r in parsed] == [*("'" + name for name in LEADING), "plain"]
+    assert {r[1] for r in parsed} == {"-2.5"}
+
+
+def skill(name):
+    return m.DailySkillStats(
+        date=TODAY - dt.timedelta(days=1),
+        skill_name=name,
+        user_email="dev@example.org",
+        source="slash_command",
+        invocations=2,
+    )
+
+
+def test_dashboard_downloads_differ_from_script_exports_only_in_text_cells(client, database):
+    day = str(TODAY - dt.timedelta(days=1))
+    session = m.SessionSummary(
+        session_id="s1",
+        user_email="dev@example.org",
+        repo="=1+1",
+        branch="@branch",
+        model="m",
+        started_at=dt.datetime.combine(TODAY - dt.timedelta(days=1), dt.time(12)),
+        ended_at=dt.datetime.combine(TODAY - dt.timedelta(days=1), dt.time(13)),
+    )
+    with rows(database, skill("=1+1"), session):
+        for path, column, exact in (
+            ("/api/export/skills", "skill_name", "=1+1"),
+            ("/api/export/sessions", "branch", "@branch"),
+        ):
+            params = {"from": day, "to": day}
+            for extra, expected in (({}, exact), ({"measured_only": "true"}, "'" + exact)):
+                response = client.get(path, headers=ADMIN, params={**params, **extra})
+                assert response.status_code == 200, response.text
+                header, row = parse(response.text)[:2]
+                assert row[header.index(column)] == expected
+            response = client.get(
+                path, headers=ADMIN, params={**params, "measured_only": "true", "format": "json"}
+            )
+            assert response.json()[0][column] == exact
+
+
+def test_browser_download_keeps_text_cells_as_text(client, database):
+    from app.main import DEFAULT_STATIC
+
+    assert (DEFAULT_STATIC / "index.html").exists(), "Build the frontend before browser tests"
+
+    def serve(route):
+        url = urlsplit(route.request.url)
+        if url.netloc != urlsplit(ORIGIN).netloc:
+            return route.abort()
+        response = client.get(route.request.url, headers=ADMIN)
+        route.fulfill(
+            status=response.status_code,
+            content_type=response.headers.get("content-type", "application/octet-stream"),
+            body=response.content,
+        )
+
+    with rows(database, skill("=1+1"), skill("@cell")), sync_playwright() as playwright:
+        chromium = playwright.chromium.launch(
+            executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
+        )
+        try:
+            page = chromium.new_page(accept_downloads=True)
+            page.set_default_timeout(8000)
+            page.route("**/*", serve)
+            page.goto(ORIGIN + "/skills")
+            with page.expect_download() as download:
+                page.get_by_role("button", name="Export CSV").first.click()
+            text = Path(download.value.path()).read_text()
+        finally:
+            chromium.close()
+    cells = [row[0] for row in parse(text)[1:]]
+    assert sorted(cells) == ["'=1+1", "'@cell"]
