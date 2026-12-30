@@ -45,7 +45,9 @@ function nodeHref(node: FlowNode, search: string): string | null {
   if (node.layer === "repo" && node.label !== "unknown") {
     return `/repos/${encodeURIComponent(node.label)}${search}`;
   }
-  if (node.layer === "mcp") return `/mcp${search}`;
+  if (node.layer === "mcp") {
+    return `/mcp-health/${encodeURIComponent(node.label)}${search}`;
+  }
   return null;
 }
 

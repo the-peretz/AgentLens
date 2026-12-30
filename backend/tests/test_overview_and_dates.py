@@ -104,6 +104,34 @@ def test_overview_links_keep_the_selected_dates(page):  # noqa: F811
     expect(page).to_have_url(re.compile(r"/skills/[^?]+" + re.escape(query) + "$"))
 
 
+def test_skill_flow_opens_the_mcp_server(page):  # noqa: F811
+    page.goto("http://localhost/")
+    page.locator('main a[href^="/skills/"]').first.click()
+    query = urlsplit(page.url).query
+    page.get_by_role("button", name="Load graph").click()
+    node = page.locator('main svg a[href^="/mcp"]').first
+    expect(node).to_have_attribute("href", re.compile(r"^/mcp-health/[^/?]+"))
+    href = node.get_attribute("href")
+    assert urlsplit(href).query == query
+    node.click()
+    expect(page).to_have_url("http://localhost" + href)
+    expect(page.get_by_role("link", name="← MCP Health")).to_be_visible()
+
+
+@pytest.mark.parametrize("path", ["/no-such-page", "/skills/a/b"])
+def test_unknown_address_shows_not_found_with_navigation(page, path):  # noqa: F811
+    page.goto("http://localhost/")
+    # Navigate inside the app; the server answers some unknown paths itself.
+    page.evaluate(
+        "path => { history.pushState({}, '', path); dispatchEvent(new PopStateEvent('popstate')) }",
+        path,
+    )
+    expect(page.locator("main").get_by_text("Page not found")).to_be_visible()
+    page.locator("main").get_by_role("link", name="Return to Overview").click()
+    expect(page.get_by_text("Top skills", exact=True)).to_be_visible()
+    expect(page.get_by_role("navigation", name="Primary")).to_be_visible()
+
+
 @pytest.mark.parametrize(
     ("zone", "hour"), [("America/Los_Angeles", 5), ("Pacific/Auckland", 20)]
 )
