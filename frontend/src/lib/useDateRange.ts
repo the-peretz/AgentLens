@@ -4,29 +4,25 @@ import { useSearchParams } from "react-router";
 const DEFAULT_DAYS = 30;
 
 /**
- * Formats a Date as a `YYYY-MM-DD` string using its LOCAL calendar date, not
- * `toISOString()` (which reads the UTC date). For a negative-offset timezone
- * (e.g. US) in the evening, the UTC date has already rolled over to
- * "tomorrow" while the user's local calendar date is still "today" — using
- * `toISOString()` there would produce a `to` date one day in the future,
- * which the from<=to invariant would then have to silently clamp away.
+ * Formats a Date as a `YYYY-MM-DD` string using its UTC calendar date. Data is
+ * stored by UTC date and the API's "today" is the UTC date, so ranges built from
+ * the viewer's local date would miss (or run past) the newest day.
  */
 function toIsoDate(d: Date): string {
-  const year = d.getFullYear();
-  const month = String(d.getMonth() + 1).padStart(2, "0");
-  const day = String(d.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+  return d.toISOString().slice(0, 10);
 }
 
 function today(): Date {
-  if (import.meta.env.MODE === "tour") return new Date(import.meta.env.VITE_TOUR_DATE + "T12:00:00");
+  if (import.meta.env.MODE === "tour") return new Date(import.meta.env.VITE_TOUR_DATE + "T12:00:00Z");
   return new Date();
 }
 
-function daysAgo(days: number, from: Date = today()): Date {
-  const d = new Date(from);
-  d.setDate(d.getDate() - days);
-  return d;
+/** The `from`/`to` of a preset: the last `days` days ending today, in UTC. */
+export function presetRange(days: number): { from: string; to: string } {
+  const to = today();
+  const from = new Date(to);
+  from.setUTCDate(from.getUTCDate() - days);
+  return { from: toIsoDate(from), to: toIsoDate(to) };
 }
 
 const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -70,10 +66,9 @@ export function useDateRange(): DateRange {
   const { from, to } = useMemo(() => {
     const rawFrom = searchParams.get("from");
     const rawTo = searchParams.get("to");
-    const resolvedFrom = isValidIsoDate(rawFrom)
-      ? rawFrom
-      : toIsoDate(daysAgo(DEFAULT_DAYS));
-    const resolvedTo = isValidIsoDate(rawTo) ? rawTo : toIsoDate(today());
+    const defaults = presetRange(DEFAULT_DAYS);
+    const resolvedFrom = isValidIsoDate(rawFrom) ? rawFrom : defaults.from;
+    const resolvedTo = isValidIsoDate(rawTo) ? rawTo : defaults.to;
     return resolvedFrom > resolvedTo
       ? { from: resolvedTo, to: resolvedTo }
       : { from: resolvedFrom, to: resolvedTo };
@@ -95,9 +90,8 @@ export function useDateRange(): DateRange {
 
   const preset = useCallback(
     (days: number) => {
-      const to = today();
-      const from = daysAgo(days, to);
-      setRange(toIsoDate(from), toIsoDate(to));
+      const { from, to } = presetRange(days);
+      setRange(from, to);
     },
     [setRange],
   );
