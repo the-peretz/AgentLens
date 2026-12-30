@@ -80,8 +80,10 @@ def codex(stream, skip=None):
     previous = (0, 0)
     model = "unknown"
     for row in json_records(stream, skip):
-        # The counters are cumulative and only advance after a readable record,
-        # so the next one includes whatever a skipped record would have added.
+        # The counters are cumulative and only advance after a readable record, so
+        # the next one includes what an unreadable record would have added. After
+        # a counter drops, records below the earlier total are skipped too, which
+        # can leave out usage that followed a reset.
         with tolerate(skip):
             payload = row.get("payload") or {}
             if row.get("type") == "turn_context":

@@ -54,7 +54,7 @@ agentlens-background run
 
 Open `~/.config/agentlens/report.html` or load `report.json` from the same directory into **Personal usage**. Both reports are private to your OS account. Each successful scan replaces the reports with a fresh snapshot for 1–90 UTC days. The collector ignores files last modified before that period, skips empty sessions and defers incomplete final JSON lines until the next scan.
 
-A scheduled run skips records and files it cannot read, saves and uploads the rest, and prints how many it skipped. Totals can be low by what was skipped. The affected file names and counts are in `~/.config/agentlens/skipped.txt`, readable only by you. The next run without problems removes it. If a run finds no usage, it fails and keeps the previous report, so check that report's modification time. `agentlens-collector` still stops at the first unreadable record.
+A scheduled run skips records and files it cannot read and configured sources that are missing, saves and uploads the rest, and prints how many it skipped. Totals can be low by what was skipped. After a Codex counter drops, for example on a reset, it also skips records until the counter reaches its earlier total, so usage after a reset may be missing. The affected file names and counts are in `~/.config/agentlens/skipped.txt`, readable only by you. The next run without problems removes it. If a run finds no usage, it fails and keeps the previous report, so check that report's modification time. `agentlens-collector` still stops at the first unreadable record.
 
 To refresh hourly, use `crontab -e` under your own account. Append this line using the absolute path printed by `command -v agentlens-background` after installation. No daemon or privileged account is needed.
 

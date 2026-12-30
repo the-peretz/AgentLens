@@ -159,6 +159,38 @@ def test_nothing_readable_keeps_the_last_report(home):
     assert (home / ".config/agentlens/skipped.txt").read_text() == f"1\t{session}\n"
 
 
+def test_missing_sources_are_skipped(home):
+    (home / "claude/session.jsonl").write_text(message("a") + "\n")
+    export = home / "cursor.csv"
+    export.write_text(f"Date,Model,Input Tokens,Output Tokens\n{NOW.isoformat()},m,5,6\n")
+    configure(home, "--claude", "claude", "--codex", "codex", "--cursor", "cursor.csv")
+    (home / "codex").rmdir()
+    export.unlink()
+    result = run(home, "background.py", "run")
+    assert totals(home) == {"Claude Code": (10, 1, 1)}
+    assert "Skipped 2 records or files." in result.stderr
+    listing = (home / ".config/agentlens/skipped.txt").read_text().splitlines()
+    assert sorted(listing) == sorted([f"1\t{home / 'codex'}", f"1\t{export}"])
+
+    (home / "claude/session.jsonl").unlink()
+    (home / "claude").rmdir()
+    result = run(home, "background.py", "run", check=False)
+    assert result.returncode == 1 and "Skipped 3 " in result.stderr
+    assert totals(home) == {"Claude Code": (10, 1, 1)}
+
+
+@pytest.mark.parametrize("target", ["elsewhere", "nowhere"])
+def test_source_replaced_by_a_link_is_refused(home, target):
+    (home / "claude/session.jsonl").write_text(message("a") + "\n")
+    configure(home, "--claude", "claude", "--codex", "codex")
+    (home / "elsewhere").mkdir()
+    (home / "codex").rmdir()
+    (home / "codex").symlink_to(home / target)
+    result = run(home, "background.py", "run", check=False)
+    assert result.returncode == 1 and "Collector failed (ValueError)" in result.stderr
+    assert not (home / ".config/agentlens/report.json").exists()
+
+
 def test_one_off_report_stays_strict(home):
     session = home / "claude/session.jsonl"
     session.write_text("broken\n" + message("a") + "\n")
