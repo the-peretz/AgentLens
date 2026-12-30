@@ -100,8 +100,13 @@ _SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2}
 
 
 def _prev_window(since: dt.date, until: dt.date) -> tuple[dt.date, dt.date]:
-    """Equal-length window immediately before inclusive [since, until]."""
-    length = (until - since).days
+    """Window before [since, until] with as many dates as it has completed days.
+
+    Today has no rollup yet, so a window ending today is compared as if it ended
+    yesterday.
+    """
+    yesterday = dt.datetime.now(dt.UTC).date() - dt.timedelta(days=1)
+    length = max((min(until, yesterday) - since).days, 0)
     prev_until = since - dt.timedelta(days=1)
     return prev_until - dt.timedelta(days=length), prev_until
 

@@ -41,7 +41,8 @@ def main(argv: list[str] | None = None) -> int:
             log.info("slack_digest_config is disabled; nothing to send")
             return 0
 
-        until = dt.date.today()
+        # The last completed UTC day: today has no rollup yet.
+        until = dt.datetime.now(dt.UTC).date() - dt.timedelta(days=1)
         blocks, fallback = build_digest(
             session, until=until, days=args.days, sections=config.sections
         )

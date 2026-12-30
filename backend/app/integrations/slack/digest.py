@@ -1,8 +1,10 @@
 import datetime as dt
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
+from app.services.costs import daily_costs
 from app.services.multi_seat import new_removable_seats, report_data_through
 from app.services.seats import seat_adoption
 from app.services.users import list_users
@@ -14,18 +16,23 @@ def _included(sections: dict[str, bool] | None, key: str) -> bool:
     return sections.get(key, True)
 
 
+def _window(until: dt.date, days: int) -> tuple[dt.date, dt.date]:
+    """The inclusive window of exactly `days` dates ending on `until`."""
+    return until - dt.timedelta(days=days - 1), until
+
+
+def _previous_window(until: dt.date, days: int) -> tuple[dt.date, dt.date]:
+    return _window(until - dt.timedelta(days=days), days)
+
+
 def _window_cost(db: Session, since: dt.date, until: dt.date) -> float:
-    result = list_users(db, since, until, sort="cost_usd", limit=None)
-    return sum(u["cost_usd"] for u in result["users"])
+    daily = daily_costs(since, until)
+    return float(db.execute(select(func.coalesce(func.sum(daily.c.cost), 0))).scalar_one())
 
 
 def _cost_section(db: Session, until: dt.date, days: int) -> dict:
-    current_since = until - dt.timedelta(days=days)
-    current_cost = _window_cost(db, current_since, until)
-
-    prev_until = current_since - dt.timedelta(days=1)
-    prev_since = prev_until - dt.timedelta(days=days)
-    prev_cost = _window_cost(db, prev_since, prev_until)
+    current_cost = _window_cost(db, *_window(until, days))
+    prev_cost = _window_cost(db, *_previous_window(until, days))
 
     if prev_cost == 0:
         delta_text = "no prior-period baseline"
@@ -42,8 +49,7 @@ def _cost_section(db: Session, until: dt.date, days: int) -> dict:
 
 
 def _top_users_section(db: Session, until: dt.date, days: int) -> dict:
-    since = until - dt.timedelta(days=days)
-    result = list_users(db, since, until, sort="cost_usd", limit=5)
+    result = list_users(db, *_window(until, days), sort="cost_usd", limit=5)
     users = result["users"]
     if not users:
         lines = ["_no user activity in this window_"]
@@ -58,12 +64,8 @@ def _top_users_section(db: Session, until: dt.date, days: int) -> dict:
 
 
 def _adoption_section(db: Session, until: dt.date, days: int) -> dict:
-    current_since = until - dt.timedelta(days=days)
-    current = seat_adoption(db, current_since, until)
-
-    prev_until = current_since - dt.timedelta(days=1)
-    prev_since = prev_until - dt.timedelta(days=days)
-    previous = seat_adoption(db, prev_since, prev_until)
+    current = seat_adoption(db, *_window(until, days))
+    previous = seat_adoption(db, *_previous_window(until, days))
 
     cur_summary = current["summary"]
     prev_summary = previous["summary"]
@@ -134,9 +136,10 @@ def build_digest(
 ) -> tuple[list[dict], str]:
     """Build the weekly digest as (Block Kit blocks, plain-text fallback).
 
-    Calls only Task-1 service functions -- no `select(` in this module.
+    `until` is the last date included: pass a completed day, since rollups do
+    not cover the current one.
     """
-    since = until - dt.timedelta(days=days)
+    since, _ = _window(until, days)
     header_text = f"AgentLens weekly digest · {since.isoformat()} → {until.isoformat()}"
     blocks: list[dict] = [{"type": "header", "text": {"type": "plain_text", "text": header_text}}]
 
