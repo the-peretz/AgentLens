@@ -50,14 +50,14 @@ function badgeState(row: SeatRow, person: MultiSeatPerson) {
 function renderVerdict(
   row: SeatRow,
   person: MultiSeatPerson,
-  idleDays: number,
+  coveredDays: number,
 ) {
   const state = badgeState(row, person);
   const title =
     person.status === "mapping_pending"
       ? "Team mapping pending"
       : person.status === "inactive_all_seats"
-        ? `No usage on any seat in the last ${idleDays} days`
+        ? `No usage on any seat in the last ${coveredDays} days`
         : row.reason || undefined;
   return (
     <span title={title} className="inline-flex items-center gap-1.5">
@@ -202,7 +202,11 @@ export function MultiSeatPanel({ enabled }: { enabled: boolean }) {
       header: "Verdict",
       width: "145px",
       render: (row) =>
-        renderVerdict(row, data.people[row.personIndex], data.idle_days),
+        renderVerdict(
+          row,
+          data.people[row.personIndex],
+          Math.min(data.idle_days, data.history_days),
+        ),
     },
   ];
   return (
@@ -231,6 +235,12 @@ export function MultiSeatPanel({ enabled }: { enabled: boolean }) {
           </button>
         ))}
       </div>
+      {data.history_days < data.idle_days && (
+        <p className="text-xs text-muted">
+          Only {data.history_days} days of usage history. Seats are marked for
+          removal once it covers {data.idle_days} days.
+        </p>
+      )}
       {data.unmapped_teams.length > 0 && (
         <p className="text-xs text-muted">
           {data.unmapped_teams.length} teams not mapped to an org ID yet. Run

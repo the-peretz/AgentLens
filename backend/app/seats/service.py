@@ -72,6 +72,10 @@ def import_members(
         .scalars()
         .all()
     )
+    # Members can outlive the older uploads that listed them on this team.
+    affected_emails.update(
+        db.execute(select(OrgMember.email).where(OrgMember.org_name == org_name)).scalars()
+    )
     by_email = all_current_teams(db)
     for email in affected_emails:
         member = db.execute(

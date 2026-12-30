@@ -8,6 +8,7 @@ from app.coralogix import queries as q
 from app.coralogix.client import DataPrimeClient
 from app.models import DailyCoworkUserStats, DailyModelStats, DailySkillStats, DailyUserStats
 from app.rollup.aggregate import _num
+from app.services.costs import daily_costs
 from app.services.skills_agg import totals_by
 
 
@@ -21,6 +22,9 @@ def overview_stats(
     group with no members" and must yield zeros/empties. Test `is not None`,
     never truthiness -- `if emails:` collapses the two and returns the
     company-wide view under a group label.
+
+    Cost totals follow `daily_costs`: company-wide they include usage without a
+    user address, under a group filter they are per-user sums.
 
     `total_requests` and `top_models` read `DailyModelStats`, which has no
     `user_email` column, so they cannot be scoped by this filter. Rather than
@@ -57,18 +61,12 @@ def overview_stats(
             )
         ).scalar_one()
 
-    cost_mtd = db.execute(
-        select(func.coalesce(func.sum(DailyUserStats.cost_usd), 0.0)).where(
-            DailyUserStats.date >= month_start, DailyUserStats.date <= until, *user_filter
-        )
-    ).scalar_one()
-    cost_prev = db.execute(
-        select(func.coalesce(func.sum(DailyUserStats.cost_usd), 0.0)).where(
-            DailyUserStats.date >= prev_month_start,
-            DailyUserStats.date <= prev_month_end,
-            *user_filter,
-        )
-    ).scalar_one()
+    def cost_between(first: dt.date, last: dt.date) -> float:
+        days = daily_costs(first, last, emails)
+        return float(db.execute(select(func.coalesce(func.sum(days.c.cost), 0))).scalar_one())
+
+    cost_mtd = cost_between(month_start, until)
+    cost_prev = cost_between(prev_month_start, prev_month_end)
     total_sessions = db.execute(
         select(func.coalesce(func.sum(DailyUserStats.sessions), 0)).where(
             DailyUserStats.date >= since, DailyUserStats.date <= until, *user_filter
@@ -109,14 +107,10 @@ def overview_stats(
         )
     ).one()
 
+    days = daily_costs(since, until, emails)
     cost_trend = [
         {"date": d.isoformat(), "cost_usd": float(c)}
-        for d, c in db.execute(
-            select(DailyUserStats.date, func.sum(DailyUserStats.cost_usd))
-            .where(DailyUserStats.date >= since, DailyUserStats.date <= until, *user_filter)
-            .group_by(DailyUserStats.date)
-            .order_by(DailyUserStats.date)
-        )
+        for d, c in db.execute(select(days.c.date, days.c.cost).order_by(days.c.date))
     ]
     error_trend = [
         {"date": d.isoformat(), "api_errors": int(e)}

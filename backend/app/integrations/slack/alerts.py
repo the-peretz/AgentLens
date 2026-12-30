@@ -4,11 +4,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.integrations.slack.client import SlackClient
+from app.integrations.slack.seat_revocation import MAX_BLOCKS, _escape, _pack
 from app.models import RollupRun
 
 log = logging.getLogger(__name__)
 
 FAILURE_THRESHOLD = 2
+MAX_ERROR_TEXT = 200
 
 
 def consecutive_failures(db: Session, job: str) -> int:
@@ -42,6 +44,13 @@ def _latest_error(db: Session, job: str) -> str:
     return row or ""
 
 
+def _short(error: str) -> str:
+    text = " ".join(error.split()) or "(none recorded)"
+    if len(text) > MAX_ERROR_TEXT:
+        text = text[: MAX_ERROR_TEXT - 1] + "…"
+    return _escape(text)
+
+
 def maybe_alert_rollup_failures(
     db: Session,
     client: SlackClient,
@@ -51,6 +60,7 @@ def maybe_alert_rollup_failures(
     """Check every distinct job in rollup_runs for a trailing failure streak
     at or above `threshold`, and if any qualify, send ONE Slack message
     listing every failing job with its streak length and latest error text.
+    Jobs with the same streak and error share a line.
 
     One message, not one per job: N simultaneous failures usually share one
     root cause, and N messages is a pager storm.
@@ -70,14 +80,22 @@ def maybe_alert_rollup_failures(
         if not failing:
             return []
 
-        lines = [
-            f"*{job}*: {streak} consecutive failures. Latest error: {error or '(none recorded)'}"
-            for job, streak, error in failing
+        groups: dict[tuple[int, str], list[str]] = {}
+        for job, streak, error in failing:
+            groups.setdefault((streak, _short(error)), []).append(job)
+        lines = ["Rollup jobs failing repeatedly:"] + [
+            f"{', '.join(f'*{job}*' for job in names)}: {streak} consecutive failures. "
+            f"Latest error: {error}"
+            for (streak, error), names in groups.items()
         ]
-        text = "Rollup jobs failing repeatedly:\n" + "\n".join(lines)
+        sections, unpacked = _pack(lines, max_sections=MAX_BLOCKS - 1)
+        if unpacked:
+            sections.append(f"…and {unpacked} more not shown (Slack message size limit).")
         blocks = [
-            {"type": "section", "text": {"type": "mrkdwn", "text": text}},
+            {"type": "section", "text": {"type": "mrkdwn", "text": section}}
+            for section in sections
         ]
+        text = "\n".join(sections)
 
         client.post_message(channel, blocks, text)
         return [job for job, _streak, _error in failing]

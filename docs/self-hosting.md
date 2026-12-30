@@ -39,7 +39,7 @@ Set `RETENTION_DAYS` in `team.env` or in the Helm application Secret. New instal
 **Back up PostgreSQL before reducing the window.** Apply the configuration to the API and rollup jobs. The team API permanently deletes older data on startup and at midnight UTC. Failure rolls back the cleanup and triggers another attempt in one hour. Increasing the window cannot recover deleted data.
 
 - Daily aggregates, dated session activity, model usage, organization switches and rollup logs use the event date. Session summaries use end time or start time when available. Pull requests use creation time.
-- Membership and spending uploads use upload time. Budget snapshots use capture time. Personal reports are trimmed by UTC date during upload, read and cleanup. Device expiry still applies independently.
+- Membership and spending uploads use upload time. The latest membership upload of each team is kept however old it is, because it is the live roster, including its names and addresses. Budget snapshots use capture time. Personal reports are trimmed by UTC date during upload, read and cleanup. Device expiry still applies independently.
 - Historical backfills are capped to the window. Current directory records, SCIM accounts, settings, authentication records and undated session summaries are outside this policy. Configure upstream telemetry, live queries, backups, logs and local reports separately. The demo ignores this setting.
 
 ## Prebuilt team image
@@ -126,6 +126,8 @@ Admins can check organization-wide totals in **Overview**. Changing the group or
 - **CLI history** shows the last date successfully processed by the daily users job. Coverage counts successful dates from the first of the month through yesterday UTC. A successful job can still return zero rows. Missing dates can reflect a new installation, retention, or a job still waiting to run. Check the nightly schedule and failed jobs before relying on a partial total.
 - **Paired devices** counts unexpired pairings. Recent means a retained report was uploaded in the last 24 hours. A stale upload can indicate an idle laptop or a missed schedule. A pairing without a retained report may be new or its data may have expired. These counts exclude offline-only collectors. The monitoring endpoint returns no device identities or report contents.
 - **Monthly CLI budget** compares recorded Claude Code usage cost through yesterday UTC against a USD limit. Today's live numbers, Desktop, subscriptions, extra usage reports and personal device uploads are excluded. On the first day of the month there are no complete days yet. Missing history can understate spend.
+
+Organization-wide cost totals (this panel, Overview, the trend, budget alerts, scheduled reports and the Slack digest) include usage that arrived without a user address, such as a CI job using an API key. For each day they take the larger of the per-model and per-user daily totals. Per-user views and totals filtered by group cannot include that usage, so they can add up to less.
 
 For new deployments set the limit under **Connections → Team sign-in** before exporting the private configuration. For an existing deployment edit only this setting in `team.env` and apply the updated configuration with `./scripts/team up -d --build`. For example, a monthly limit of $1,000 shows an in-app warning at $800 and a reached alert at $1,000.
 
@@ -219,6 +221,12 @@ Set `SLACK_BOT_TOKEN` and invite the bot to the selected private channel. The we
 INSERT INTO slack_digest_config (channel, cron, enabled, sections)
 VALUES ('YOUR_CHANNEL_ID', '0 14 * * 1', true, '{}');
 ```
+
+The weekly digest compares the last seven completed UTC days with the seven before them. Today is left out.
+
+The second-seat report gives no removal verdict until the stored usage history covers `MULTI_SEAT_IDLE_DAYS`. With retention on, set `RETENTION_DAYS` higher than that value (at least one day more), or second seats are never marked for removal.
+
+The **New** mark and the weekly digest compare with an earlier day, and that comparison does not require the full history. A short retention window therefore does not announce the same seats again. Seats that already qualify when the history first becomes long enough are listed in the report but not announced as new.
 
 Set `SEAT_REVOCATION_CHANNEL` for the separate daily seat report. Preview messages with `./scripts/team exec -T api python -m app.integrations.slack --dry-run` and `./scripts/team exec -T api python -m app.integrations.slack.seat_revocation --dry-run` before scheduling delivery. Scheduled messages can contain user identities and financial details.
 

@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.models import MemberSnapshot
+from app.seats.parser import canonical
 
 TIER_RANK = {"unassigned": 0, "standard": 1, "premium": 2}
 
@@ -134,7 +135,9 @@ def representative(teams: list[TeamMembership]) -> TeamMembership | None:
     """Pick ONE team's row to represent scalar (name/role/status/org_name)
     fields that OrgMember can only hold a single value of.
 
-    Tier precedence: the HIGHEST tier the person holds on any team wins
+    An active membership always beats one that is not (e.g. a pending invite).
+
+    Tier precedence: among those, the HIGHEST tier held on any team wins
     (premium > standard > unassigned, per TIER_RANK) -- e.g. unassigned on
     one team plus premium on another resolves to premium. Ties (the same top
     tier on two or more teams) are broken alphabetically by org_name, NEVER
@@ -143,4 +146,11 @@ def representative(teams: list[TeamMembership]) -> TeamMembership | None:
     """
     if not teams:
         return None
-    return min(teams, key=lambda t: (-TIER_RANK.get(t.seat_tier, -1), t.org_name))
+    return min(
+        teams,
+        key=lambda t: (
+            canonical(t.status) != "active",
+            -TIER_RANK.get(t.seat_tier, -1),
+            t.org_name,
+        ),
+    )
