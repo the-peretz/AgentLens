@@ -417,3 +417,78 @@ def test_history_pages_and_filters_by_action(client, database, clean):
     assert [e["actor"] for e in filtered["events"]] == ["4", "2", "0"]
     assert client.get(AUDIT, headers=SECURITY, params={"limit": 501}).status_code == 422
     assert client.get(AUDIT, headers=MEMBER, params={"offset": 1}).status_code == 403
+
+
+# --- posture board windows -----------------------------------------------------
+
+
+def desktop(email, age):
+    return m.DailyCoworkUserStats(
+        date=TODAY - dt.timedelta(days=age), user_email=email, requests=1
+    )
+
+
+def identity_records():
+    left = dt.datetime.combine(TODAY - dt.timedelta(days=15), dt.time.min)
+    return (
+        desktop("outside@example.net", 1),
+        desktop("leaver@example.org", 1),
+        m.ScimUser(
+            scim_id="leaver",
+            email="leaver@example.org",
+            user_name="leaver@example.org",
+            active=False,
+            updated_at=left,
+            deactivated_at=left,
+        ),
+    )
+
+
+def board(client, until=TODAY):
+    response = client.get(
+        "/api/security/board",
+        headers=SECURITY,
+        params={"from": str(until - dt.timedelta(days=30)), "to": str(until)},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def found(body):
+    return {(f["rule"], f["entity_key"]) for f in body["findings"]}
+
+
+IDENTITY_FINDINGS = {
+    ("external_account", "outside@example.net"),
+    ("active_after_deactivation", "leaver@example.org"),
+}
+
+
+def test_board_identity_checks_do_not_need_command_data(client, database, clean):
+    with rows(database, *identity_records()):
+        body = board(client)
+        assert IDENTITY_FINDINGS <= found(body)
+        assert body["window"]["week_end"] == str(TODAY - dt.timedelta(days=1))
+        assert body["window"]["baseline_ok"] is False
+        assert body["notes"]["command_window"] is None
+        assert body["heatmap"] == {"families": [], "rows": []}
+
+
+def test_board_uses_command_dates_only_for_command_checks(client, database, clean):
+    old = TODAY - dt.timedelta(days=45)
+    commands = [
+        m.DailyUserCommandStats(date=old, user_email="dev@example.org", family=family, calls=3)
+        for family in ("curl", "openssl")
+    ]
+    with rows(database, *identity_records(), *commands):
+        body = board(client)
+        assert IDENTITY_FINDINGS <= found(body)
+        assert ("credential_plus_network", "dev@example.org") in found(body)
+        assert body["window"]["week_end"] == str(TODAY - dt.timedelta(days=1))
+        assert body["notes"]["command_window"] == {
+            "week_start": str(old - dt.timedelta(days=6)),
+            "week_end": str(old),
+        }
+        command = next(f for f in body["findings"] if f["rule"] == "credential_plus_network")
+        assert command["id"].endswith(str(old))
+        assert {"curl", "openssl"} <= set(body["heatmap"]["families"])

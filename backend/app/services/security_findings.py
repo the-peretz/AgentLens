@@ -7,6 +7,7 @@ org ids are lowercased as they are read, so the rules compare like with like.
 
 import datetime as dt
 from collections import defaultdict
+from dataclasses import replace
 from typing import Any
 
 from sqlalchemy import func, select
@@ -117,6 +118,27 @@ def _areas(
     ]
 
 
+def _activity_bounds(
+    db: Session, *extra: dt.date | None
+) -> tuple[dt.date | None, dt.date | None]:
+    """First and last day with activity of any kind the board reads."""
+    days = [day for day in extra if day is not None]
+    for model in (
+        DailyUserStats,
+        DailyCoworkUserStats,
+        DailyOrgUsage,
+        DailyMcpUserStats,
+        DailyCoworkUserMcpStats,
+        DailyRepoStats,
+    ):
+        bounds = db.execute(select(func.min(model.date), func.max(model.date))).one()
+        days += [day for day in bounds if day is not None]
+    created = ClaudePullRequest.created_at
+    bounds = db.execute(select(func.min(created), func.max(created))).one()
+    days += [moment.date() for moment in bounds if moment is not None]
+    return (min(days), max(days)) if days else (None, None)
+
+
 def _empty_board() -> dict[str, Any]:
     areas = _areas(
         [],
@@ -138,6 +160,7 @@ def _empty_board() -> dict[str, Any]:
             "unknown_org_check": False,
             "mcp_history_ok": False,
             "baseline_ok": False,
+            "command_window": None,
         },
     }
 
@@ -302,13 +325,22 @@ def security_board(db: Session, *, until: dt.date, now: dt.datetime) -> dict[str
     cmd_min, cmd_max = db.execute(
         select(func.min(DailyUserCommandStats.date), func.max(DailyUserCommandStats.date))
     ).one()
-    w = rules.board_window(until, cmd_min, cmd_max)
+    # Command rules need command dates; every other check follows any activity, so
+    # an organisation without (recent) command data still has those checks.
+    w = rules.board_window(until, *_activity_bounds(db, cmd_min, cmd_max))
     if w is None:
         return _empty_board()
+    cw = rules.board_window(until, cmd_min, cmd_max)
+    w = replace(w, baseline_ok=cw is not None and cw.baseline_ok)
     cfg = get_settings()
 
-    week, base, week_daily = _command_data(db, w)
-    established = _established(db, w)
+    week: rules.Calls = {}
+    base: rules.Calls = {}
+    week_daily: dict[tuple[str, dt.date], set[str]] = {}
+    established: set[str] = set()
+    if cw is not None:
+        week, base, week_daily = _command_data(db, cw)
+        established = _established(db, cw)
     groups, active_total = _groups(db)
     teams = rules.split_teams(groups, active_total)
     stats_days, org_requests, org_days = _activity(db, w)
@@ -347,12 +379,13 @@ def security_board(db: Session, *, until: dt.date, now: dt.datetime) -> dict[str
         allowed_emails=allowed,
     )
     findings += rules.active_after_deactivation(deactivated, stats_days, w)
-    if w.baseline_ok:
-        findings += rules.command_spike(week, base, established, w.week_end)
-        findings += rules.credential_tool_first_use(week, base, established, w.week_end)
-    findings += rules.credential_plus_network(week_daily, w.week_end)
-    if w.baseline_ok:
-        findings += rules.team_outlier(week, base, teams, w.week_end)
+    if cw is not None:
+        if cw.baseline_ok:
+            findings += rules.command_spike(week, base, established, cw.week_end)
+            findings += rules.credential_tool_first_use(week, base, established, cw.week_end)
+        findings += rules.credential_plus_network(week_daily, cw.week_end)
+        if cw.baseline_ok:
+            findings += rules.team_outlier(week, base, teams, cw.week_end)
 
     first_seen, sources, mcp_earliest, users_30d, week_users = _mcp(db, w)
     findings += rules.new_mcp_servers(first_seen, sources, week_users, mcp_earliest, w)
@@ -361,6 +394,11 @@ def security_board(db: Session, *, until: dt.date, now: dt.datetime) -> dict[str
 
     in_team = set().union(*teams.values()) if teams else set()
     seats = seat_adoption(db, w.lookback_start, w.week_end)["summary"]
+    heatmap: dict[str, Any] = {"families": [], "rows": []}
+    if cw is not None:
+        # The "no team" row counts people active in the period the commands cover.
+        active_then = stats_days if cw.week_end == w.week_end else _activity(db, cw)[0]
+        heatmap = rules.heatmap(week, teams, set(active_then), rules.outlier_cells(findings))
     areas = _areas(
         findings,
         holds_seat=len(identity_mismatches(db, now=now)["holds_seat"]),
@@ -378,12 +416,14 @@ def security_board(db: Session, *, until: dt.date, now: dt.datetime) -> dict[str
         "window": w.as_dict(),
         "areas": areas,
         "findings": findings,
-        "heatmap": rules.heatmap(week, teams, set(stats_days), rules.outlier_cells(findings)),
+        "heatmap": heatmap,
         "external_code": ext_code,
         "notes": {
             "org_list_updated_at": updated_iso,
             "unknown_org_check": org_check,
             "mcp_history_ok": rules.mcp_history_ok(mcp_earliest, w),
             "baseline_ok": w.baseline_ok,
+            "command_window": cw
+            and {"week_start": cw.week_start.isoformat(), "week_end": cw.week_end.isoformat()},
         },
     }
