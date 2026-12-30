@@ -53,12 +53,12 @@ def _primary_email_or_none(payload: dict) -> str | None:
     return None
 
 
-def _primary_email(payload: dict) -> str:
+def _primary_email(payload: dict, user_name: str) -> str:
     """Create-path only: a userName-derived email is a reasonable default
     when a brand new user arrives with no `emails` array at all. Never use
     this on the update path -- see `_primary_email_or_none`.
     """
-    return _primary_email_or_none(payload) or str(payload.get("userName") or "")
+    return _primary_email_or_none(payload) or user_name
 
 
 _CORE_PREFIX = re.compile(
@@ -99,8 +99,30 @@ def _operations(payload: dict) -> list[Operation]:
     return found
 
 
+def _unwrap(value: object) -> object:
+    """The string in a one-entry list `[{"value": "..."}]`; anything else unchanged."""
+    if isinstance(value, list) and len(value) == 1 and isinstance(value[0], dict):
+        inner = value[0].get("value")
+        if isinstance(inner, str):
+            return inner
+    return value
+
+
+def _text(value: object, attribute: str) -> str:
+    value = _unwrap(value)
+    if isinstance(value, str):
+        return value
+    raise ScimError(400, f"{attribute} must be a string", "invalidValue")
+
+
+def _optional_text(payload: dict, attribute: str) -> str:
+    value = payload.get(attribute)
+    return "" if value is None else _text(value, attribute)
+
+
 def _boolean(value: object) -> bool:
     """A JSON boolean, or the text "true" or "false" in any case."""
+    value = _unwrap(value)
     if isinstance(value, bool):
         return value
     if isinstance(value, str) and value.lower() in ("true", "false"):
@@ -134,8 +156,8 @@ def _user_name_from_operations(operations: list[Operation]) -> str | None:
     """userName supplied via PATCH."""
     user_name = None
     for kind, path, value in operations:
-        if kind != "remove" and path.lower() == "username" and value:
-            user_name = str(value)
+        if kind != "remove" and path.lower() == "username":
+            user_name = _text(value, "userName") or user_name
     return user_name
 
 
@@ -175,9 +197,9 @@ def _group_operations(payload: dict) -> list[tuple[str, str | list[str]]]:
     for kind, path, value in _operations(payload):
         attribute = path.lower()
         if attribute == "displayname":
-            if kind == "remove" or not isinstance(value, str):
-                raise ScimError(400, "displayName must be a string", "invalidValue")
-            steps.append(("rename", value))
+            if kind == "remove":
+                raise ScimError(400, "displayName cannot be removed", "invalidValue")
+            steps.append(("rename", _text(value, "displayName")))
         elif attribute == "members":
             if kind == "remove" and value is None:
                 steps.append(("replace", []))  # remove every member
@@ -268,9 +290,9 @@ def get_user(scim_id: str, db: Session = Depends(get_db)) -> dict:
 
 @router.post("/Users", status_code=201)
 def create_user(payload: dict, db: Session = Depends(get_db)) -> dict:
-    email = _primary_email(payload)
+    user_name = _optional_text(payload, "userName")
+    email = _primary_email(payload, user_name)
     active = True if payload.get("active") is None else _boolean(payload["active"])
-    user_name = str(payload.get("userName") or "")
 
     existing = scim_sync.find_user_by_email_or_username(db, needle=email or user_name)
     if existing is not None:
@@ -312,12 +334,13 @@ def update_user(
         email = _email_from_operations(operations)
     if email is None:
         email = current.email
-    user_name = payload.get("userName") or _user_name_from_operations(operations)
+    patched_name = _user_name_from_operations(operations)
+    user_name = _optional_text(payload, "userName") or patched_name
     user = scim_sync.upsert_user(
         db,
         scim_id=scim_id,
         email=email,
-        user_name=str(user_name or current.user_name),
+        user_name=user_name or current.user_name,
         active=current.active if active is None else active,
         now=dt.datetime.utcnow(),
     )
@@ -373,11 +396,12 @@ def create_group(payload: dict, db: Session = Depends(get_db)) -> dict:
     if not scim_id:
         scim_id = str(uuid.uuid4())
     members = _member_ids(payload.get("members") or [])
+    display_name = _optional_text(payload, "displayName")
     with _unique_group_name(db):
         group = scim_sync.upsert_group(
             db,
             scim_id=scim_id,
-            display_name=str(payload.get("displayName") or ""),
+            display_name=display_name,
             member_scim_ids=members,
             now=dt.datetime.utcnow(),
         )
@@ -388,11 +412,12 @@ def create_group(payload: dict, db: Session = Depends(get_db)) -> dict:
 @router.put("/Groups/{scim_id}")
 def replace_group(scim_id: str, payload: dict, db: Session = Depends(get_db)) -> dict:
     members = _member_ids(payload.get("members") or [])
+    display_name = _optional_text(payload, "displayName")
     with _unique_group_name(db):
         group = scim_sync.upsert_group(
             db,
             scim_id=scim_id,
-            display_name=str(payload.get("displayName") or ""),
+            display_name=display_name,
             member_scim_ids=members,
             now=dt.datetime.utcnow(),
         )

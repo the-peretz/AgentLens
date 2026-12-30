@@ -72,7 +72,7 @@ This is a best-effort request history. Requests rejected by the sign-in or origi
 
 Set `SCIM_ENABLED=true` and `SCIM_BEARER_TOKEN`. Configure the IdP provisioning app with base URL `https://dashboard.example.org/scim/v2` and bearer authentication. The service implements ServiceProviderConfig and user and group listing, creation, retrieval, replacement, patching and deletion. Sync users before group membership. Match user email addresses to the telemetry identities. Deactivation changes directory data. Control browser access through IdP assignments.
 
-`active` accepts JSON booleans and the text `true` or `false` in any case. Group PATCH follows RFC 7644: `replace` sets the whole member list, `remove` on `members` without a filter or value empties the group, and group reads support `excludedAttributes=members`. Operations the service cannot apply return a SCIM 400 error, attributes it does not store are accepted and skipped, and a second group with an existing name returns 409.
+`active` accepts JSON booleans and the text `true` or `false` in any case. `userName` and `displayName` must be text. For these three, a one-entry list such as `[{"value": "..."}]` is read as the string inside it. Group PATCH follows RFC 7644: `replace` sets the whole member list, `remove` on `members` without a filter or value empties the group, and group reads support `excludedAttributes=members`. Operations the service cannot apply return a SCIM 400 error, attributes it does not store are accepted and skipped, and a second group with an existing name returns 409.
 
 ## MCP
 

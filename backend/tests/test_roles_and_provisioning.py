@@ -208,6 +208,63 @@ def test_scim_user_patch_rejects_requests_it_cannot_apply(client, clean, body):
     assert active_of(client, user) is True
 
 
+def user_of(client, user):
+    return client.get(f"/scim/v2/Users/{user}", headers=SCIM).json()
+
+
+@pytest.mark.parametrize("form", ["path", "no-path", "put"])
+def test_scim_accepts_values_wrapped_in_a_one_entry_list(client, clean, form):
+    user = make_user(client, "person")
+    result = set_active(client, user, form, [{"value": "False"}])
+    assert result.status_code == 200, result.text
+    assert user_of(client, user)["active"] is False
+
+    url = f"/scim/v2/Users/{user}"
+    wrapped = [{"value": "renamed@example.org"}]
+    if form == "path":
+        body = patch_body({"op": "replace", "path": "userName", "value": wrapped})
+    elif form == "no-path":
+        body = patch_body({"op": "replace", "value": {"userName": wrapped}})
+    else:
+        body = {"userName": wrapped}
+    send = client.put if form == "put" else client.patch
+    result = send(url, headers=SCIM, json=body)
+    assert result.status_code == 200, result.text
+    assert user_of(client, user)["userName"] == "renamed@example.org"
+
+
+NOT_TEXT = [7, True, ["a"], [], {"value": "a"}, [{"value": 7}], [{"value": "a"}, {"value": "b"}]]
+
+
+@pytest.mark.parametrize("form", ["path", "no-path", "put"])
+@pytest.mark.parametrize("value", NOT_TEXT)
+def test_scim_user_name_must_be_text(client, clean, form, value):
+    user = make_user(client, "person")
+    url = f"/scim/v2/Users/{user}"
+    if form == "path":
+        body = patch_body({"op": "replace", "path": "userName", "value": value})
+    elif form == "no-path":
+        body = patch_body({"op": "replace", "value": {"userName": value}})
+    else:
+        body = {"userName": value}
+    send = client.put if form == "put" else client.patch
+    result = send(url, headers=SCIM, json=body)
+    assert result.status_code == 400, result.text
+    assert result.json()["scimType"] == "invalidValue"
+    assert user_of(client, user)["userName"] == "person@example.org"
+
+
+def test_scim_create_reads_user_name_as_text(client, clean):
+    body = {"userName": [{"value": "new@example.org"}]}
+    result = client.post("/scim/v2/Users", headers=SCIM, json=body)
+    assert result.status_code == 201, result.text
+    assert result.json()["userName"] == "new@example.org"
+    assert result.json()["emails"][0]["value"] == "new@example.org"
+    result = client.post("/scim/v2/Users", headers=SCIM, json={"userName": 7})
+    assert result.status_code == 400, result.text
+    assert result.json()["scimType"] == "invalidValue"
+
+
 # --- SCIM groups ---------------------------------------------------------------
 
 
@@ -291,6 +348,46 @@ def test_scim_group_patch_rejects_requests_it_cannot_apply(client, clean, operat
     assert members_of(client, group) == ["u0", "u1"]
     missing = client.patch(f"/scim/v2/Groups/{group}", headers=SCIM, json={})
     assert missing.status_code == 400
+
+
+def group_name(client, group):
+    return client.get(f"/scim/v2/Groups/{group}", headers=SCIM).json()["displayName"]
+
+
+def group_writes(client, group, value):
+    url = f"/scim/v2/Groups/{group}"
+    body = {"displayName": value, "members": []}
+    yield client.patch(
+        url,
+        headers=SCIM,
+        json=patch_body({"op": "replace", "path": "displayName", "value": value}),
+    )
+    yield client.patch(
+        url,
+        headers=SCIM,
+        json=patch_body({"op": "replace", "value": {"displayName": value}}),
+    )
+    yield client.put(url, headers=SCIM, json=body)
+
+
+def test_scim_group_name_accepts_a_one_entry_list(client, clean):
+    group = make_group(client, [{"value": "Platform"}])
+    assert group_name(client, group) == "Platform"
+    for n in range(3):
+        name = f"Name {n}"
+        result = list(group_writes(client, group, [{"value": name}]))[n]
+        assert result.status_code == 200, result.text
+        assert group_name(client, group) == name
+
+
+@pytest.mark.parametrize("value", NOT_TEXT)
+def test_scim_group_name_must_be_text(client, clean, value):
+    group = make_group(client, "Platform")
+    created = client.post("/scim/v2/Groups", headers=SCIM, json={"displayName": value})
+    for result in (created, *group_writes(client, group, value)):
+        assert result.status_code == 400, result.text
+        assert result.json()["scimType"] == "invalidValue"
+    assert group_name(client, group) == "Platform"
 
 
 def test_scim_group_reads_can_exclude_members(client, clean):
