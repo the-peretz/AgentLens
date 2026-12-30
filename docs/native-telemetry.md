@@ -57,6 +57,8 @@ exporters:
 
 The receiver accepts uncompressed and gzip requests. Keep each request within 2,000 log records, metric data points or spans and the configured body limit (5 MiB by default) before and after compression. Split larger batches at the collector. Use delta sums for metrics. Cumulative sums would count the same activity on each export.
 
+The receiver skips `claude_code.active_time.total`, which AgentLens does not use, without counting it as rejected. While the database is unavailable the receiver answers 503 with `Retry-After`, so OTLP exporters retry the batch for as long as their retry settings allow.
+
 Records need a valid event timestamp within the retention window and no more than five minutes ahead of server time. A successful HTTP response may include an OTLP partial-success count for expired, unsupported or invalid records. Inspect that count at the sender. Identical records with the same resource and instrumentation scope are deduplicated on retry. Separate senders with identical payloads should supply distinct resource attributes.
 
 ## Verify the data

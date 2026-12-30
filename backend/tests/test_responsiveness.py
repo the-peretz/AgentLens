@@ -13,6 +13,10 @@ from fastapi.testclient import TestClient
 from mcp.server.auth.middleware.auth_context import auth_context_var
 from mcp.server.auth.middleware.bearer_auth import AuthenticatedUser
 from mcp.server.auth.provider import AccessToken
+from psycopg import errors
+from sqlalchemy import create_engine, text
+from sqlalchemy.exc import DataError, OperationalError, ProgrammingError
+from sqlalchemy.pool import NullPool
 
 from app.auth import STATIC_CLIENT_ID
 from app.config import get_settings
@@ -191,3 +195,142 @@ def test_concurrent_telemetry_queries_stay_paced(monkeypatch):
         for pending in [pool.submit(query), pool.submit(query)]:
             pending.result(10)
     assert len(pauses) == 1
+
+
+OTLP_TOKEN = "test-native"
+
+
+@pytest.fixture
+def collector(database, monkeypatch):
+    from app.main import create_app
+
+    monkeypatch.setenv("OTLP_BEARER_TOKEN", OTLP_TOKEN)
+    get_settings.cache_clear()
+    with database.begin() as conn:
+        conn.execute(text("DELETE FROM daily_native_observations"))
+        conn.execute(text("DELETE FROM daily_otlp_diagnostics"))
+    yield TestClient(
+        create_app(),
+        headers={"Authorization": f"Bearer {OTLP_TOKEN}"},
+        raise_server_exceptions=False,
+    )
+    get_settings.cache_clear()
+
+
+def export_log(client):
+    record = {"eventName": "claude_code.user_prompt", "timeUnixNano": str(time.time_ns())}
+    return client.post(
+        "/api/ingest/otlp/v1/logs",
+        json={"resourceLogs": [{"scopeLogs": [{"logRecords": [record]}]}]},
+    )
+
+
+def test_export_is_retryable_while_the_database_is_down(collector, monkeypatch):
+    down = create_engine("postgresql+psycopg://nobody@127.0.0.1:1/none")
+    monkeypatch.setattr("app.api.otlp.get_engine", lambda: down)
+    response = export_log(collector)
+    assert response.status_code == 503
+    assert int(response.headers["retry-after"]) > 0
+    # A batch that can never be accepted keeps its final status.
+    malformed = collector.post(
+        "/api/ingest/otlp/v1/logs", content=b"{", headers={"Content-Type": "application/json"}
+    )
+    assert malformed.status_code == 400
+
+
+def test_export_survives_closed_pool_connections(collector, database):
+    assert export_log(collector).status_code == 200
+    admin = create_engine(database.url, poolclass=NullPool)
+    with admin.begin() as conn:
+        conn.execute(
+            text(
+                "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity "
+                "WHERE datname = current_database() AND pid <> pg_backend_pid()"
+            )
+        )
+    assert export_log(collector).status_code == 200
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        ProgrammingError("insert", {}, Exception("undefined column")),
+        DataError("insert", {}, Exception("value out of range")),
+        OperationalError("insert", {}, errors.ProgramLimitExceeded("too large")),
+    ],
+)
+def test_export_errors_that_would_repeat_are_not_retryable(collector, monkeypatch, error):
+    def fail(*args):
+        raise error
+
+    monkeypatch.setattr("app.api.otlp.record_export", fail)
+    assert export_log(collector).status_code == 500
+
+
+@pytest.mark.parametrize(
+    "name, arguments, reason",
+    [
+        ("query_usage", {"from_date": "May", "to_date": "June"}, "dates must be YYYY-MM-DD"),
+        ("run_dataprime_query", {"query": "source metrics"}, "spans"),
+        ("get_user_activity", {
+            "email": "nobody@example.org", "from_date": "2026-01-01", "to_date": "2026-01-02",
+        }, "no activity for nobody@example.org"),
+    ],
+)
+def test_tool_input_errors_reach_the_client(client, name, arguments, reason):
+    result = call_tool(client, name, **arguments)
+    assert result["isError"]
+    assert reason in result["content"][0]["text"]
+
+
+def test_tool_crashes_give_the_client_only_a_reference(client, monkeypatch):
+    def fail(*args, **kwargs):
+        raise RuntimeError("secret-table does not exist")
+
+    monkeypatch.setattr("app.services.extra_usage.months_overview", fail)
+    result = call_tool(client, "extra_usage_months")
+    message = result["content"][0]["text"]
+    assert result["isError"]
+    assert "correlation id" in message
+    assert "secret-table" not in message
+
+
+def test_documented_claude_metrics_raise_no_issue(collector, database):
+    typed = {"token.usage": "input", "lines_of_code.count": "added"}
+    names = [
+        "session.count",
+        "lines_of_code.count",
+        "pull_request.count",
+        "commit.count",
+        "cost.usage",
+        "token.usage",
+        "code_edit_tool.decision",
+        "active_time.total",
+    ]
+    metrics = [
+        {
+            "name": "claude_code." + name,
+            "sum": {
+                "aggregationTemporality": 1,
+                "dataPoints": [
+                    {
+                        "asInt": "1",
+                        "timeUnixNano": str(time.time_ns()),
+                        "attributes": [
+                            {"key": "type", "value": {"stringValue": typed.get(name, "")}}
+                        ],
+                    }
+                ],
+            },
+        }
+        for name in names
+    ]
+    response = collector.post(
+        "/api/ingest/otlp/v1/metrics",
+        json={"resourceMetrics": [{"scopeMetrics": [{"metrics": metrics}]}]},
+    )
+    assert response.status_code == 200
+    assert response.json() == {}
+    with database.connect() as conn:
+        counts = conn.execute(text("SELECT accepted, rejected FROM daily_otlp_diagnostics")).one()
+    assert tuple(counts) == (7, 0)
