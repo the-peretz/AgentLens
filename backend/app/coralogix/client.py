@@ -112,9 +112,9 @@ class DataPrimeClient:
         self,
         api_key: str,
         url: str,
+        fail_on_limit_warnings: bool = False,
         timeout: float = 60.0,
         transport: httpx.BaseTransport | None = None,
-        fail_on_limit_warnings: bool = False,
     ) -> None:
         """`fail_on_limit_warnings` is for callers that store what they read.
 
