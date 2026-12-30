@@ -21,6 +21,7 @@ with pytest.MonkeyPatch.context() as patch:
     patch.setenv("OIDC_ISSUER_URL", "https://login.example.org")
     patch.setenv("OIDC_EMAIL_DOMAIN", "example.org")
     patch.setenv("ADMIN_EMAILS", "admin@example.org")
+    from app.coralogix import cowork_queries as cq
     from app.coralogix import queries as q
     from app.coralogix import subagent_queries as sq
     from app.coralogix.client import CoralogixError, DataPrimeClient, ResultLimitError
@@ -436,3 +437,119 @@ def test_session_counts_migration(database, db):
             text("SELECT indexdef FROM pg_indexes WHERE indexname = :name"), {"name": index}
         )
     assert "(user_email, started_at DESC NULLS LAST)" in definition
+
+
+# Limits, merged sources and refusals
+
+
+@pytest.mark.parametrize("key", ["numberOfBucketsLimitWarning", "someLIMITreached"])
+@pytest.mark.parametrize("field, wrap", [("warning", dict), ("warnings", lambda w: [w])])
+def test_any_warning_named_a_limit_is_refused(key, field, wrap):
+    body = json.dumps({field: wrap({key: {"warningMessage": "cut"}})})
+    window = (dt.datetime(2030, 1, 1), dt.datetime(2030, 1, 2))
+    with pytest.raises(CoralogixError, match="partial results"):
+        client_for(body, fail_on_limit_warnings=True).query("q", *window)
+
+
+def test_a_limit_during_the_open_session_sweep_keeps_the_day(db):
+    day = ago(2)
+    db.add(m.SessionSummary(session_id="open", user_email=PERSON,
+                            started_at=dt.datetime.combine(ago(3), dt.time(9))))
+    db.commit()
+    body = json.dumps({"warning": {"bytesScannedLimitWarning": {}}})
+
+    def answer(query, start):
+        # Only the sweep starts its window before the day being rolled up.
+        if start < day:
+            client_for(body, fail_on_limit_warnings=True).query(
+                query, dt.datetime(2030, 1, 1), dt.datetime(2030, 1, 2)
+            )
+        return resumed_session(query, start)
+
+    assert "sessions" in runner.rollup_date(db, Telemetry(answer), day, only=["sessions"])
+    assert db.get(m.SessionSummary, "resumed") is not None
+
+
+def test_retried_sessions_job_takes_the_totals_already_broken_down(db):
+    for age in (6, 3):
+        runner.rollup_date(db, Telemetry(resumed_session), ago(age), only=["session_breakdown"])
+    assert db.get(m.SessionSummary, "resumed") is None
+
+    runner.rollup_date(db, Telemetry(resumed_session), ago(6), only=["sessions"])
+
+    assert counters(db) == (20, 40, 200, 4)
+
+
+def test_sessions_without_usage_rows_keep_their_cost(db):
+    def answer(query, day):
+        if query == q.q_session_api():
+            return [{"session_id": "resumed", "cost_usd": 3}]
+        return resumed_session(query, day)
+
+    runner.rollup_date(db, Telemetry(answer), ago(3), only=["sessions"])
+
+    assert counters(db)[0] == 3
+
+
+def org_answers(*sources):
+    org = {"org_id": "org-a", "user_email": PERSON, "requests": 2, "cost_usd": 1}
+    table = {"cli": q.q_org_usage(), "desktop": cq.q_cowork_org_usage()}
+    return Telemetry(rows_for({table[source]: [org] for source in sources}))
+
+
+@pytest.mark.parametrize("missing, left", [("cli", "desktop"), ("desktop", "cli")])
+def test_one_silent_source_keeps_the_stored_organization_usage(db, missing, left):
+    day = ago(2)
+    runner.rollup_date(db, org_answers("cli", "desktop"), day, only=["org_usage"])
+    db.add(stored_row(m.OrgSwitch, day))
+    db.commit()
+
+    for job in ("org_usage", "org_switches"):
+        assert job not in runner.rollup_date(db, org_answers(left), day, only=[job])
+    assert db.scalar(select(m.DailyOrgUsage.requests)) == 4
+    assert count(db, m.OrgSwitch) == 1
+
+    runner.rollup_date(db, org_answers(left), day, only=["org_usage"], allow_empty=True)
+    assert db.scalar(select(m.DailyOrgUsage.requests)) == 2
+
+
+def test_a_source_the_day_never_had_is_not_required(db):
+    day = ago(2)
+    for _ in range(2):
+        counts = runner.rollup_date(db, org_answers("cli"), day, only=["org_usage"])
+        assert counts == {"org_usage": 1}
+
+
+@pytest.mark.parametrize(
+    "argv",
+    [("--date", ago(2).isoformat(), "--only", "users"),
+     ("--backfill", "2", "--only", "users"), ("--backfill", "2", "--force")],
+    ids=["date", "only", "force"],
+)
+def test_keeping_stored_rows_does_not_fail_a_completed_run(db, run_cli, caplog, argv):
+    day = ago(2)
+    runner.rollup_date(db, Telemetry(rows_for(USERS)), day)
+
+    assert run_cli(Telemetry(), *argv) == 1
+
+    assert "users" in caplog.records[-1].getMessage()
+    run = db.scalar(
+        select(m.RollupRun).where(m.RollupRun.run_date == day, m.RollupRun.job == "users")
+    )
+    assert (run.status, run.rows) == ("completed", 1)
+
+
+def test_losing_the_lock_connection_does_not_fail_the_run(database, db, run_cli, caplog):
+    def answer(query, day):
+        with database.begin() as connection:
+            connection.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid, 5000) FROM pg_locks "
+                    "WHERE locktype = 'advisory' AND objid = :key"
+                ),
+                {"key": cli.ROLLUP_LOCK_KEY},
+            )
+        return USERS.get(query, [])
+
+    assert run_cli(Telemetry(answer), "--date", ago(1).isoformat(), "--only", "users") == 0
+    assert "could not release the rollup lock" in caplog.text

@@ -5,6 +5,7 @@ import os
 import sys
 
 from sqlalchemy import select, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import get_settings
@@ -165,7 +166,12 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             # Unlock rather than only close: the connection goes back to the
             # pool, and a closed one is released by the server a moment later.
-            lock.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": ROLLUP_LOCK_KEY})
+            try:
+                lock.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": ROLLUP_LOCK_KEY})
+            except DBAPIError:
+                # A dropped connection has already released the lock.
+                log.warning("could not release the rollup lock", exc_info=True)
+                lock.invalidate()
 
 
 def _retry_failed(session: Session, client: DataPrimeClient, args: argparse.Namespace) -> int:
@@ -218,6 +224,7 @@ def _run(args: argparse.Namespace, only: list[str] | None, client: DataPrimeClie
                 return 1
             _alert_if_configured(session)
             return 0
+        refused: dict[dt.date, list[str]] = {}
         processed = backfill(
             session,
             client,
@@ -225,6 +232,7 @@ def _run(args: argparse.Namespace, only: list[str] | None, client: DataPrimeClie
             force=args.force or only is not None,
             only=only,
             allow_empty=args.allow_empty,
+            refused=refused,
         )
         if only is None:
             missing = _missing_days(session, args.backfill, utc_today())
@@ -237,6 +245,8 @@ def _run(args: argparse.Namespace, only: list[str] | None, client: DataPrimeClie
                 _alert_if_configured(session)
                 return 1
         failed_jobs = failed_jobs_on_days(session, processed)
+        for day, jobs in refused.items():
+            failed_jobs[day] = sorted({*failed_jobs.get(day, []), *jobs})
         if only is not None:
             selected = set(only)
             failed_jobs = {
