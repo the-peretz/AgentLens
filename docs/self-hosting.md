@@ -39,7 +39,7 @@ Set `RETENTION_DAYS` in `team.env` or in the Helm application Secret. New instal
 **Back up PostgreSQL before reducing the window.** Apply the configuration to the API and rollup jobs. The team API permanently deletes older data on startup and at midnight UTC. Failure rolls back the cleanup and triggers another attempt in one hour. Increasing the window cannot recover deleted data.
 
 - Daily aggregates, dated session activity, model usage, organization switches and rollup logs use the event date. Session summaries use end time or start time when available. Pull requests use creation time.
-- Membership and spending uploads use upload time. Budget snapshots use capture time. Personal reports are trimmed by UTC date during upload, read and cleanup. Device expiry still applies independently.
+- Membership and spending uploads use upload time. The latest membership upload of each team is kept however old it is, because it is the live roster, including its names and addresses. Budget snapshots use capture time. Personal reports are trimmed by UTC date during upload, read and cleanup. Device expiry still applies independently.
 - Historical backfills are capped to the window. Current directory records, SCIM accounts, settings, authentication records and undated session summaries are outside this policy. Configure upstream telemetry, live queries, backups, logs and local reports separately. The demo ignores this setting.
 
 ## Prebuilt team image

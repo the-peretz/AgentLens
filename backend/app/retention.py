@@ -56,7 +56,15 @@ def prune(days: int) -> None:
         end = func.coalesce(m.SessionSummary.ended_at, m.SessionSummary.started_at)
         db.execute(delete(m.SessionSummary).where(end < midnight))
         db.execute(delete(m.ClaudePullRequest).where(m.ClaudePullRequest.created_at < midnight))
-        db.execute(delete(m.MemberSnapshot).where(m.MemberSnapshot.uploaded_at < midnight))
+        # Each team's latest upload is its live roster, however old it is.
+        snapshot = m.MemberSnapshot
+        latest = select(func.max(snapshot.id)).group_by(snapshot.org_name)
+        live = select(snapshot.upload_id).where(snapshot.id.in_(latest))
+        db.execute(
+            delete(snapshot).where(
+                snapshot.uploaded_at < midnight, snapshot.upload_id.not_in(live)
+            )
+        )
         budget = m.ExtraUsageBudgetSnapshot
         db.execute(delete(budget).where(budget.captured_at < midnight))
         upload = m.ExtraUsageUpload
