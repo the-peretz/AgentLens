@@ -636,7 +636,23 @@ def test_list_order_follows_what_the_viewer_can_see(client, database, headers, e
 
 # --- downloads -----------------------------------------------------------------
 
-LEADING = ["=1+1", "+1+1", "-1+1", "@cell", "\tcell", "\rcell"]
+LEADING = [
+    "=1+1",
+    "+1+1",
+    "-1+1",
+    "@cell",
+    "\tcell",
+    "\rcell",
+    "\ncell",
+    " =2+2",
+    "\u00a0@nbsp",
+    "\u3000 +3",
+    "\uff1d1+1",
+    "\uff0b1+1",
+    "\uff0d1+1",
+    " \uff20cell",
+]
+PLAIN = ["plain", "  padded", "a=1"]
 
 
 def parse(text):
@@ -645,9 +661,9 @@ def parse(text):
 
 def test_spreadsheet_columns_keep_text_as_text_and_numbers_as_numbers():
     columns = [Column("name", spreadsheet_safe=True), Column("value", spreadsheet_safe=True)]
-    data = [{"name": name, "value": -2.5} for name in [*LEADING, "plain"]]
+    data = [{"name": name, "value": -2.5} for name in [*LEADING, *PLAIN]]
     parsed = parse("".join(csv_stream(data, columns)))[1:]
-    assert [r[0] for r in parsed] == [*("'" + name for name in LEADING), "plain"]
+    assert [r[0] for r in parsed] == [*("'" + name for name in LEADING), *PLAIN]
     assert {r[1] for r in parsed} == {"-2.5"}
 
 
@@ -689,6 +705,42 @@ def test_dashboard_downloads_differ_from_script_exports_only_in_text_cells(clien
             assert response.json()[0][column] == exact
 
 
+def test_every_dashboard_download_keeps_text_cells_as_text(client, database):
+    date = TODAY - dt.timedelta(days=1)
+    name = " =1+1"
+    records = (
+        m.DailyRepoStats(date=date, repo=name, user_email="dev@example.org", sessions=1),
+        m.DailyImpactStats(date=date, user_email=name, loc_added=3),
+        m.DailyMcpStats(date=date, server_name=name, connections=2),
+        m.OrgMember(
+            email="dev@example.org",
+            name=name,
+            status="Active",
+            updated_at=dt.datetime.combine(date, dt.time.min),
+        ),
+    )
+    with rows(database, *records):
+        for path, column in (
+            ("/api/export/repos", "repo"),
+            ("/api/export/impact", "user_email"),
+            ("/api/export/mcp", "server_name"),
+            ("/api/export/seats", "name"),
+        ):
+            params = {"from": str(date), "to": str(date)}
+            headers = []
+            for extra, expected in (({}, name), ({"measured_only": "true"}, "'" + name)):
+                response = client.get(path, headers=ADMIN, params={**params, **extra})
+                assert response.status_code == 200, response.text
+                header, row = parse(response.text)[:2]
+                assert row[header.index(column)] == expected, path
+                headers.append(header)
+            assert headers[0] == headers[1]
+            response = client.get(
+                path, headers=ADMIN, params={**params, "measured_only": "true", "format": "json"}
+            )
+            assert response.json()[0][column] == name
+
+
 def test_browser_download_keeps_text_cells_as_text(client, database):
     from app.main import DEFAULT_STATIC
 
@@ -705,7 +757,8 @@ def test_browser_download_keeps_text_cells_as_text(client, database):
             body=response.content,
         )
 
-    with rows(database, skill("=1+1"), skill("@cell")), sync_playwright() as playwright:
+    records = [skill(name) for name in (*LEADING, *PLAIN)]
+    with rows(database, *records), sync_playwright() as playwright:
         chromium = playwright.chromium.launch(
             executable_path=os.getenv("PLAYWRIGHT_CHROMIUM_EXECUTABLE")
         )
@@ -716,8 +769,8 @@ def test_browser_download_keeps_text_cells_as_text(client, database):
             page.goto(ORIGIN + "/skills")
             with page.expect_download() as download:
                 page.get_by_role("button", name="Export CSV").first.click()
-            text = Path(download.value.path()).read_text()
+            text = Path(download.value.path()).read_bytes().decode()
         finally:
             chromium.close()
     cells = [row[0] for row in parse(text)[1:]]
-    assert sorted(cells) == ["'=1+1", "'@cell"]
+    assert sorted(cells) == sorted([*("'" + name for name in LEADING), *PLAIN])
