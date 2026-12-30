@@ -12,7 +12,7 @@
   <a href="#quickstart">Run locally</a> ·
   <a href="../../docs/images/mobile.png">Mobile preview</a> ·
   <a href="https://github.com/the-peretz/AgentLens/fork">Fork on GitHub</a> ·
-  <a href="LICENSE">Apache 2.0</a>
+  <a href="../../LICENSE">Apache 2.0</a>
 </p>
 
 [![AgentLens overview with a cost trend, MCP errors, model and skill rankings, and six sample sessions.](../../docs/images/dashboard.png)](../../docs/images/dashboard.png)
