@@ -82,3 +82,251 @@ def test_seat_roster_requires_admin(client):
     assert client.get(path, headers=MEMBER).status_code == 403
     assert client.get(path, headers=SECURITY).status_code == 403
     assert client.get(path, headers=ADMIN).status_code == 200
+
+
+# --- SCIM users ----------------------------------------------------------------
+
+
+def make_user(client, name):
+    result = client.post(
+        "/scim/v2/Users",
+        headers=SCIM,
+        json={"userName": f"{name}@example.org", "externalId": name},
+    )
+    assert result.status_code == 201
+    return result.json()["id"]
+
+
+def patch_body(*operations):
+    return {
+        "schemas": ["urn:ietf:params:scim:api:messages:2.0:PatchOp"],
+        "Operations": list(operations),
+    }
+
+
+def active_of(client, user):
+    return client.get(f"/scim/v2/Users/{user}", headers=SCIM).json()["active"]
+
+
+def set_active(client, user, form, value):
+    url = f"/scim/v2/Users/{user}"
+    if form == "path":
+        body = patch_body({"op": "Replace", "path": "active", "value": value})
+        return client.patch(url, headers=SCIM, json=body)
+    if form == "no-path":
+        body = patch_body({"op": "replace", "value": {"active": value}})
+        return client.patch(url, headers=SCIM, json=body)
+    body = {"userName": f"{user}@example.org", "active": value}
+    return client.put(url, headers=SCIM, json=body)
+
+
+@pytest.mark.parametrize("form", ["path", "no-path", "put"])
+def test_scim_active_accepts_booleans_and_their_text_forms(client, clean, form):
+    user = make_user(client, "person")
+    for value, expected in (
+        ("False", False),
+        ("True", True),
+        (False, False),
+        (True, True),
+        ("false", False),
+        ("TRUE", True),
+    ):
+        result = set_active(client, user, form, value)
+        assert result.status_code == 200, result.text
+        assert result.json()["active"] is expected
+        assert active_of(client, user) is expected
+
+
+@pytest.mark.parametrize("form", ["path", "no-path", "put"])
+@pytest.mark.parametrize("value", ["no", "", 0, 1, [False]])
+def test_scim_active_rejects_other_values(client, clean, form, value):
+    user = make_user(client, "person")
+    result = set_active(client, user, form, value)
+    assert result.status_code == 400, result.text
+    assert result.json()["scimType"] == "invalidValue"
+    assert active_of(client, user) is True
+
+
+def test_scim_create_reads_active_as_a_boolean(client, clean):
+    for name, value, expected in (("one", "False", False), ("two", "true", True)):
+        result = client.post(
+            "/scim/v2/Users",
+            headers=SCIM,
+            json={"userName": f"{name}@example.org", "active": value},
+        )
+        assert result.status_code == 201
+        assert result.json()["active"] is expected
+    result = client.post(
+        "/scim/v2/Users", headers=SCIM, json={"userName": "x@example.org", "active": "maybe"}
+    )
+    assert result.status_code == 400
+
+
+def test_scim_user_patch_tolerates_attributes_it_does_not_store(client, clean):
+    user = make_user(client, "person")
+    enterprise = "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User"
+    result = client.patch(
+        f"/scim/v2/Users/{user}",
+        headers=SCIM,
+        json=patch_body(
+            {"op": "Add", "path": "externalId", "value": "abc"},
+            {"op": "replace", "path": "displayName", "value": "Person"},
+            {"op": "remove", "path": "title"},
+            {"op": "Replace", "path": f"{enterprise}:department", "value": "Platform"},
+            {"op": "replace", "value": {"name.givenName": "P", enterprise: {"division": "d"}}},
+            {
+                "op": "replace",
+                "path": "urn:ietf:params:scim:schemas:core:2.0:User:active",
+                "value": "False",
+            },
+        ),
+    )
+    assert result.status_code == 200, result.text
+    assert result.json()["active"] is False
+    assert result.json()["userName"] == "person@example.org"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {},
+        {"Operations": {"op": "replace"}},
+        {"Operations": ["replace"]},
+        patch_body({"op": "move", "path": "active", "value": False}),
+        patch_body({"path": "active", "value": False}),
+        patch_body({"op": "replace", "value": False}),
+        patch_body({"op": "remove"}),
+        patch_body({"op": "remove", "path": "active"}),
+    ],
+)
+def test_scim_user_patch_rejects_requests_it_cannot_apply(client, clean, body):
+    user = make_user(client, "person")
+    result = client.patch(f"/scim/v2/Users/{user}", headers=SCIM, json=body)
+    assert result.status_code == 400, result.text
+    assert result.json()["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:Error"]
+    assert active_of(client, user) is True
+
+
+# --- SCIM groups ---------------------------------------------------------------
+
+
+def make_group(client, name, members=()):
+    result = client.post(
+        "/scim/v2/Groups",
+        headers=SCIM,
+        json={"displayName": name, "members": [{"value": v} for v in members]},
+    )
+    assert result.status_code == 201, result.text
+    return result.json()["id"]
+
+
+def members_of(client, group):
+    body = client.get(f"/scim/v2/Groups/{group}", headers=SCIM).json()
+    return [member["value"] for member in body["members"]]
+
+
+def refs(*values):
+    return [{"value": v} for v in values]
+
+
+@pytest.mark.parametrize(
+    ("operations", "expected"),
+    [
+        ([{"op": "Replace", "path": "members", "value": refs("u2")}], ["u2"]),
+        ([{"op": "replace", "path": "members", "value": []}], []),
+        ([{"op": "Remove", "path": "members"}], []),
+        ([{"op": "remove", "path": 'members[value eq "u0"]'}], ["u1"]),
+        ([{"op": "Remove", "path": "members", "value": refs("u0")}], ["u1"]),
+        ([{"op": "ADD", "path": "members", "value": refs("u1", "u2")}], ["u0", "u1", "u2"]),
+        ([{"op": "add", "value": {"members": refs("u2")}}], ["u0", "u1", "u2"]),
+        ([{"op": "replace", "value": {"id": "x", "members": refs("u2")}}], ["u2"]),
+        (
+            [
+                {"op": "replace", "path": "members", "value": refs("u2")},
+                {"op": "add", "path": "members", "value": refs("u3")},
+                {"op": "remove", "path": 'members[value eq "u2"]'},
+            ],
+            ["u3"],
+        ),
+        (
+            [
+                {"op": "replace", "path": "externalId", "value": "abc"},
+                {"op": "add", "path": "members", "value": refs("u2")},
+            ],
+            ["u0", "u1", "u2"],
+        ),
+    ],
+)
+def test_scim_group_patch_applies_membership_changes(client, clean, operations, expected):
+    group = make_group(client, "Platform", ["u0", "u1"])
+    result = client.patch(
+        f"/scim/v2/Groups/{group}", headers=SCIM, json=patch_body(*operations)
+    )
+    assert result.status_code == 200, result.text
+    assert [v["value"] for v in result.json()["members"]] == expected
+    assert members_of(client, group) == expected
+
+
+@pytest.mark.parametrize(
+    "operation",
+    [
+        {"op": "copy", "path": "members", "value": refs("u2")},
+        {"op": "remove"},
+        {"op": "replace", "value": "u2"},
+        {"op": "replace", "path": "members"},
+        {"op": "replace", "path": "members", "value": ["u2"]},
+        {"op": "replace", "path": 'members[value eq "u0"]', "value": refs("u2")},
+        {"op": "remove", "path": 'members[display eq "u0"]'},
+        {"op": "remove", "path": "displayName"},
+    ],
+)
+def test_scim_group_patch_rejects_requests_it_cannot_apply(client, clean, operation):
+    group = make_group(client, "Platform", ["u0", "u1"])
+    # A valid operation ahead of the refused one must not be applied either.
+    body = patch_body({"op": "add", "path": "members", "value": refs("u9")}, operation)
+    result = client.patch(f"/scim/v2/Groups/{group}", headers=SCIM, json=body)
+    assert result.status_code == 400, result.text
+    assert result.json()["schemas"] == ["urn:ietf:params:scim:api:messages:2.0:Error"]
+    assert members_of(client, group) == ["u0", "u1"]
+    missing = client.patch(f"/scim/v2/Groups/{group}", headers=SCIM, json={})
+    assert missing.status_code == 400
+
+
+def test_scim_group_reads_can_exclude_members(client, clean):
+    group = make_group(client, "Platform", ["u0"])
+    for params in (
+        {"excludedAttributes": "members"},
+        {"excludedAttributes": "externalId,Members"},
+    ):
+        single = client.get(f"/scim/v2/Groups/{group}", headers=SCIM, params=params).json()
+        listed = client.get(
+            "/scim/v2/Groups",
+            headers=SCIM,
+            params={**params, "filter": 'displayName eq "Platform"'},
+        ).json()["Resources"]
+        for body in (single, *listed):
+            assert body["displayName"] == "Platform"
+            assert "members" not in body
+    assert members_of(client, group) == ["u0"]
+
+
+def test_scim_duplicate_group_name_is_a_conflict(client, clean):
+    make_group(client, "Platform", ["u0"])
+    other = make_group(client, "Product", ["u1"])
+    url = f"/scim/v2/Groups/{other}"
+    taken = {"displayName": "Platform", "members": refs("u2")}
+    for result in (
+        client.post("/scim/v2/Groups", headers=SCIM, json=taken),
+        client.put(url, headers=SCIM, json=taken),
+        client.patch(
+            url,
+            headers=SCIM,
+            json=patch_body(
+                {"op": "replace", "path": "displayName", "value": "Platform"},
+                {"op": "replace", "path": "members", "value": refs("u2")},
+            ),
+        ),
+    ):
+        assert result.status_code == 409, result.text
+        assert result.json()["scimType"] == "uniqueness"
+    assert members_of(client, other) == ["u1"]

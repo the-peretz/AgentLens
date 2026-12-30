@@ -134,7 +134,7 @@ def upsert_group(
 
 
 def apply_member_patch(
-    db: Session, *, group_scim_id: str, add: list[str], remove: list[str]
+    db: Session, *, group_scim_id: str, add: list[str], remove: list[str], clear: bool = False
 ) -> None:
     """Incremental membership change -- the day-to-day churn operation.
 
@@ -142,7 +142,13 @@ def apply_member_patch(
     rather than a PK violation, and removing an absent one is a no-op rather
     than an error. identity provider re-sends operations, and raising here stalls the
     entire sync.
+
+    `clear` drops every current member first (a SCIM `replace`).
     """
+    if clear:
+        db.execute(
+            delete(ScimGroupMember).where(ScimGroupMember.group_scim_id == group_scim_id)
+        )
     if remove:
         db.execute(
             delete(ScimGroupMember).where(
