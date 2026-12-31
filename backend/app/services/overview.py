@@ -58,7 +58,6 @@ def overview_stats(
     cowork_filter = (
         [DailyCoworkUserStats.user_email.in_(emails)] if emails is not None else []
     )
-    week_ago = until - dt.timedelta(days=7)
     month_start = today.replace(day=1)
     prev_month_end = month_start - dt.timedelta(days=1)
     prev_month_start = prev_month_end.replace(day=1)
@@ -191,8 +190,8 @@ def overview_stats(
         )[:10]
     ]
     kpis = {
-        "active_users_7d": active_since(week_ago),
-        "active_users_30d": active_since(until - dt.timedelta(days=30)),
+        "active_users_7d": active_since(until - dt.timedelta(days=6)),
+        "active_users_30d": active_since(until - dt.timedelta(days=29)),
         "cost_mtd": float(cost_mtd),
         "cost_mtd_month": month_start.isoformat() if until >= month_start else None,
         "cost_prev_month": float(cost_prev),

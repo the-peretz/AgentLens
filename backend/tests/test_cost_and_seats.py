@@ -73,6 +73,24 @@ def test_cost_totals_include_unattributed_usage(db):
     assert group["cost_trend"] == [{"date": day.isoformat(), "cost_usd": 20.0}]
 
 
+def test_overview_active_users_include_until_in_rolling_windows(db):
+    from app.services.overview import overview_stats
+
+    until = dt.date(2031, 5, 20)
+    since = until - 30 * DAY
+    for ago in (30, 29, 7, 6, 0):
+        db.add(user_cost(until - ago * DAY, 1, f"user{ago}@example.org", sessions=1))
+    db.flush()
+
+    kpis = overview_stats(db, since, until)["kpis"]
+    assert (kpis["active_users_7d"], kpis["active_users_30d"]) == (2, 4)
+    emails = {f"user{ago}@example.org" for ago in (30, 29, 7, 6)}
+    group = overview_stats(db, since, until, emails=emails)["kpis"]
+    assert (group["active_users_7d"], group["active_users_30d"]) == (1, 3)
+    empty = overview_stats(db, since, until, emails=set())["kpis"]
+    assert (empty["active_users_7d"], empty["active_users_30d"]) == (0, 0)
+
+
 def test_overview_month_totals(db, monkeypatch):
     from app.services import overview
     from app.services.overview import overview_stats
